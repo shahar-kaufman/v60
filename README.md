@@ -19,6 +19,7 @@ Deleting the icon can delete the data, so export a backup now and then (gear →
 
 ## New coffee
 
+- The three lines on a coffee open everything known about it; the pencil there opens the form, the archive and deletion. Archived coffees are listed in the settings.
 - Typing the name of a saved coffee asks whether it is a new bag. A new bag keeps the recipe and the history and starts counting cups again.
 - "מילוי מצילום של השקית" copies a request to paste into Claude with a photo of the bag, and fills the empty fields from the copied answer. The app itself sends nothing, and nothing is saved until you tap שמירה.
 

@@ -63,13 +63,13 @@ export function sheet({ title, body = '', extra = '', buttons }) {
   });
 }
 
-/** Slider that reacts to a tap anywhere on the track. In RTL the low end is on the right. */
+/** Slider that reacts to a tap anywhere on the track. In RTL the low end is on the right. Without a value the thumb waits, grey, at the low end. */
 export function slider({ name, label, value, min, max, step = 1, lowText, highText, zone, describe }) {
   return html`<div class="slider" data-slider="${name}" data-min="${min}" data-max="${max}" data-step="${step}" data-value="${value ?? ''}">
     <div class="slider-head"><span id="l-${name}">${label}</span><output>${describe(value)}</output></div>
     <div class="track" role="slider" tabindex="0" aria-labelledby="l-${name}" aria-valuemin="${min}" aria-valuemax="${max}" ${value != null ? html`aria-valuenow="${value}"` : ''} aria-valuetext="${describe(value)}">
       <div class="rail">${zone && html`<i class="zone" style="inset-inline-start:${pct(zone[0], min, max)}%;width:${pct(zone[1], min, max) - pct(zone[0], min, max)}%"></i>`}
-      <i class="thumb" style="inset-inline-start:${value == null ? 50 : pct(value, min, max)}%"></i></div>
+      <i class="thumb" style="inset-inline-start:${value == null ? 0 : pct(value, min, max)}%"></i></div>
     </div>
     <div class="slider-ends"><span>${lowText}</span><span>${highText}</span></div>
   </div>`;
@@ -98,13 +98,13 @@ export function bindSliders(root, onChange) {
     track.addEventListener('pointercancel', () => { 
       if (start && moved && start.v !== '') apply(+start.v);
       else if (start && moved) {
-        el.dataset.value = ''; thumb.style.insetInlineStart = '50%'; track.removeAttribute('aria-valuenow');
+        el.dataset.value = ''; thumb.style.insetInlineStart = '0%'; track.removeAttribute('aria-valuenow');
         $('output', el).textContent = onChange(el.dataset.slider, null);
       }
       start = null;
     });
     track.addEventListener('keydown', (e) => {
-      const cur = el.dataset.value === '' ? (min + max) / 2 : +el.dataset.value;
+      const cur = el.dataset.value === '' ? min - step : +el.dataset.value;
       const d = { ArrowLeft: step, ArrowUp: step, ArrowRight: -step, ArrowDown: -step }[e.key];
       if (d) { e.preventDefault(); apply(cur + d); }
     });
@@ -123,7 +123,9 @@ export function stepper({ name, label, value, hint, typed = false }) {
 }
 
 export const ICON = {
-  gear: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="m19.4 13.5 1.6 1.2-1.9 3.3-1.9-.7a7.6 7.6 0 0 1-2 1.2l-.3 2h-3.8l-.3-2a7.6 7.6 0 0 1-2-1.2l-1.9.7L5 14.7l1.6-1.2a7.7 7.7 0 0 1 0-3L5 9.3 6.9 6l1.9.7a7.6 7.6 0 0 1 2-1.2l.3-2h3.8l.3 2a7.6 7.6 0 0 1 2 1.2l1.9-.7L21 9.3l-1.6 1.2a7.7 7.7 0 0 1 0 3Z"/></svg>`,
+  gear: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.34 5.10L10.48 2.42L13.52 2.42L13.66 5.10A7.1 7.1 0 0 1 15.71 5.95L17.70 4.15L19.85 6.30L18.05 8.29A7.1 7.1 0 0 1 18.90 10.34L21.58 10.48L21.58 13.52L18.90 13.66A7.1 7.1 0 0 1 18.05 15.71L19.85 17.70L17.70 19.85L15.71 18.05A7.1 7.1 0 0 1 13.66 18.90L13.52 21.58L10.48 21.58L10.34 18.90A7.1 7.1 0 0 1 8.29 18.05L6.30 19.85L4.15 17.70L5.95 15.71A7.1 7.1 0 0 1 5.10 13.66L2.42 13.52L2.42 10.48L5.10 10.34A7.1 7.1 0 0 1 5.95 8.29L4.15 6.30L6.30 4.15L8.29 5.95A7.1 7.1 0 0 1 10.34 5.10Z"/><circle cx="12" cy="12" r="3.1"/></svg>`,
+  details: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>`,
+  edit: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l.9-4.1L16.2 4.6a1.6 1.6 0 0 1 2.3 0l.9.9a1.6 1.6 0 0 1 0 2.3L8.6 18.6zM14 6.8l3.2 3.2"/></svg>`,
   back: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`,
   cup: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16l-6 10h-4L4 4Z"/><path d="M10 14v3h4v-3M7 20h10"/></svg>`,
   list: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/></svg>`,
