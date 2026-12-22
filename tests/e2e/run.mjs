@@ -1,0 +1,196 @@
+// End-to-end checks in Chromium at iPhone size. Each scenario has its own server and browser profile.
+//   node tests/e2e/run.mjs [folder for screenshots]
+import { createRequire } from 'node:module';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { serve } from '../../tools/serve.mjs';
+
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const SHOTS = process.argv[2];
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+async function world(name) {
+  const dir = mkdtempSync(join(tmpdir(), 'v60-')), site = join(dir, 'site');
+  mkdirSync(site);
+  for (const f of ['index.html', 'manifest.webmanifest', 'sw.js', 'package.json', 'css', 'js', 'icons', 'tools']) cpSync(join(ROOT, f), join(site, f), { recursive: true });
+  const srv = await serve(site), url = `http://localhost:${srv.address().port}/v60/`;
+  const w = { site, url, srv, errors: [] };
+  w.open = async (opts = {}) => {
+    const { defaultBrowserType, ...phone } = devices['iPhone 14'];
+    w.ctx = await chromium.launchPersistentContext(join(dir, 'profile'), { ...phone, deviceScaleFactor: 2, locale: 'he-IL', timezoneId: 'Asia/Jerusalem', acceptDownloads: true, ...opts });
+    const page = w.ctx.pages()[0] || await w.ctx.newPage();
+    page.on('pageerror', (e) => w.errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') w.errors.push(m.text()); });
+    page.setDefaultTimeout(8000);
+    w.page = page;
+    return page;
+  };
+  w.shot = (n) => SHOTS && w.page.screenshot({ path: join(SHOTS, `${name}-${n}.png`) });
+  w.end = async () => { await w.ctx?.close().catch(() => {}); srv.closeAllConnections(); srv.close(); rmSync(dir, { recursive: true, force: true }); };
+  return w;
+}
+const act = (p, a) => p.locator(`[data-act="${a}"]`).first();
+const daysAgo = (n) => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+async function setup(p, url, { grinder = 'comandante-c40', name = 'אתיופיה גוג׳י', roast = 'light', days = 12 } = {}) {
+  await p.goto(url);
+  await p.getByRole('link', { name: 'בחירת מטחנה' }).click();
+  await p.locator('[data-change=grinder]').selectOption(grinder);
+  await p.locator('.ginfo').waitFor();
+  await p.goto(`${url}#/coffee/new`);
+  await p.locator('[name=name]').fill(name); await p.locator('[name=roaster]').fill('נחת'); await p.locator('[name=process]').fill('שטוף');
+  await p.locator(`[name=roast][value=${roast}]`).check({ force: true });
+  await p.locator('[name=roastDate]').fill(daysAgo(days));
+  await p.getByRole('button', { name: 'שמירה' }).click();
+  await p.locator('.dial').waitFor();
+}
+/** Taps a slider at a value. RTL: low end on the right. */
+async function slide(p, name, v, [min, max] = name === 'score' ? [1, 10] : [-10, 10]) {
+  const t = p.locator(`[data-slider=${name}] .track`); await t.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const b = await t.boundingBox();
+  await p.touchscreen.tap(b.x + b.width - 22 - ((v - min) / (max - min)) * (b.width - 44), b.y + b.height / 2);
+  assert.equal(Number(await p.locator(`[data-slider=${name}]`).getAttribute('data-value')), v, `${name} slider`);
+}
+async function rate(p, t, answer) {
+  for (const [k, v] of Object.entries(t)) if (v !== 0) await slide(p, k, v);
+  await act(p, 'save-taste').click();
+  if (answer) { await p.locator('dialog.sheet').waitFor(); await p.getByRole('button', { name: answer }).click(); }
+  await p.waitForURL(/#\/brew\//);
+}
+const grindShown = (p) => p.locator('.dial strong').innerText();
+const noOverflow = async (p, where) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll on ${where}`);
+
+const scenarios = {
+  async flow() {
+    const w = await world('flow'), p = await w.open();
+    await w.ctx.addInitScript(() => { window.__beeps = 0; const s = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { window.__beeps++; return s.apply(this, a); }; window.__locks = 0; const r = WakeLock.prototype.request; WakeLock.prototype.request = function (...a) { window.__locks++; return r.apply(this, a); }; });
+    await p.goto(w.url); assert.equal(await p.evaluate(() => document.dir), 'rtl'); await w.shot('0-empty');
+    await setup(p, w.url); await w.shot('1-brew'); await noOverflow(p, 'brew');
+    assert.match(await p.locator('.bean.on .badge').innerText(), /12 ימים/); assert.ok(await p.locator('.bean.on .badge.green').count());
+    assert.equal(await p.getByText(/offset|היסט(?!וריה)/i).count(), 0);
+    const planned = await grindShown(p);
+    await p.locator('main').evaluate(() => scrollTo(0, 500)); await w.shot('2-recipe'); await p.evaluate(() => scrollTo(0, 0));
+    await p.clock.install(); await act(p, 'start').click(); await p.locator('#timer').waitFor();
+    await p.clock.runFor(4000); assert.match(await p.locator('#now').innerText(), /בלום עד 45/); assert.ok(await act(p, 'stop').isDisabled());
+    await p.clock.runFor(36000); assert.match(await p.locator('#now').innerText(), /עוד \d+ שנ׳/); await w.shot('3-timer'); await noOverflow(p, 'timer');
+    assert.ok(await p.evaluate(() => window.__locks) >= 1, 'screen wake lock requested');
+    await p.clock.runFor(120000); assert.match(await p.locator('#now').innerText(), /מחכים שהמים ירדו/);
+    assert.ok(await p.evaluate(() => window.__beeps) >= 12, 'sound cues');
+    await act(p, 'stop').click(); await p.locator('.taste').waitFor(); await p.clock.resume();
+    await w.shot('4-taste'); await noOverflow(p, 'taste');
+    // Correct the grind that was really used: one click coarser than advised.
+    await p.locator('[data-name=grind][data-dir="1"]').click();
+    const used = await p.locator('[data-stepper=grind] .val').innerText(); assert.equal(Number(used), Number(planned) + 1);
+    assert.match(await p.locator('[data-stepper=grind]').innerText(), new RegExp(`ההמלצה הייתה ${planned}`));
+    await rate(p, { acidity: 6, sweetness: -5, score: 5 });
+    assert.match(await p.locator('main').innerText(), /מיצוי חסר/); await w.shot('5-result'); await noOverflow(p, 'result');
+    await p.locator('.advice').last().scrollIntoViewIfNeeded(); await w.shot('6-advice');
+    await p.goto(`${w.url}#/`); await p.locator('.change').waitFor();
+    assert.match(await p.locator('.change').innerText(), new RegExp(`${used}\\s*←`), 'next step starts from the corrected grind');
+    assert.ok(Number(await grindShown(p)) < Number(used));
+    // A follow-up question appears only when needed.
+    await act(p, 'skip-timer').click(); await rate(p, { acidity: 5, score: 6 }, 'נעימה ופירותית');
+    // Now a perfect cup: it is locked as "my recipe".
+    await p.goto(`${w.url}#/`); await act(p, 'skip-timer').click(); await rate(p, { score: 9 }); await w.shot('7-locked');
+    assert.match(await p.locator('.advice.locked').innerText(), /נשמר כמתכון שלי/);
+    await p.goto(`${w.url}#/`); await p.locator('.advice.locked').waitFor(); assert.equal(await p.locator('.change').count(), 0);
+    await act(p, 'explore').click(); await p.locator('.change').waitFor(); await act(p, 'unexplore').click(); await p.locator('.advice.locked').waitFor();
+    // Second rating after cooling.
+    await p.getByText('הקפה התקרר?').click(); await rate(p, { acidity: 7, score: 5 }, 'חדה');
+    assert.equal(await p.locator('.advice.locked').count(), 0, 'a bad cooled cup unlocks the recipe');
+    await w.ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await act(p, 'copy').click(); await p.locator('.toast').waitFor(); const clip = await p.evaluate(() => navigator.clipboard.readText());
+    assert.ok(clip.includes('### 3.') && clip.includes('אתיופיה') && !/undefined|NaN/.test(clip));
+    await p.goto(`${w.url}#/history`); await p.locator('.row').first().waitFor(); await w.shot('8-history'); await noOverflow(p, 'history');
+    await p.goto(`${w.url}#/settings`); await p.locator('.group').first().waitFor(); await w.shot('9-settings'); await noOverflow(p, 'settings');
+    return w;
+  },
+  async persistence() { // closing the app, killing it mid-brew, updating to a new version, offline
+    const w = await world('persist'); let p = await w.open(); await setup(p, w.url, { grinder: '1z-kultra' });
+    await act(p, 'skip-timer').click(); await rate(p, { bitterness: 6, dryness: 5, score: 5 });
+    await p.waitForFunction(() => navigator.serviceWorker.controller);
+    const dump = (pg) => pg.evaluate(() => new Promise((ok, no) => { const r = indexedDB.open('v60'); r.onerror = no; r.onsuccess = () => { const t = r.result.transaction(['coffees', 'brews', 'kv']); const o = {}; for (const s of ['coffees', 'brews']) t.objectStore(s).getAll().onsuccess = (e) => { o[s] = e.target.result; }; t.objectStore('kv').get('settings').onsuccess = (e) => { o.settings = e.target.result; }; t.oncomplete = () => { r.result.close(); ok(JSON.stringify(o)); }; }; }));
+    const before = await dump(p);
+    await w.ctx.close(); p = await w.open(); await p.goto(w.url); await p.locator('.change').waitFor();
+    assert.equal(await dump(p), before, 'closing and reopening keeps every record');
+    // Killed in the middle of a brew.
+    await act(p, 'start').click(); await p.locator('#timer').waitFor(); await w.ctx.close(); p = await w.open(); await p.goto(w.url);
+    await p.locator('#timer').waitFor(); assert.match(p.url(), /#\/timer/); await act(p, 'cancel-brew').click(); await p.getByRole('button', { name: 'ביטול החליטה' }).click(); await p.locator('.change').waitFor();
+    // Publish a new version while the app is installed.
+    const css = join(w.site, 'css/app.css'); writeFileSync(css, `${readFileSync(css, 'utf8')}\n:root{--new-version:1}\n`);
+    execFileSync('node', [join(w.site, 'tools/build-sw.mjs')]);
+    const isNew = (pg) => pg.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--new-version').trim() === '1');
+    await p.reload(); await act(p, 'update').waitFor(); assert.equal(await isNew(p), false, 'old version keeps running until approved');
+    await act(p, 'update').click(); await p.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--new-version').trim() === '1');
+    await p.locator('.change').waitFor(); assert.equal(await dump(p), before, 'updating keeps every record');
+    assert.equal((await p.evaluate(() => caches.keys())).length, 1, 'old app files are removed');
+    // Offline, after a full restart.
+    w.srv.closeAllConnections(); await new Promise((r) => w.srv.close(r)); await w.ctx.close(); p = await w.open(); await p.goto(w.url); await p.locator('.change').waitFor();
+    assert.ok(await isNew(p)); assert.equal(await dump(p), before, 'offline restart keeps every record');
+    return w;
+  },
+  async backup() { // export, wipe, import; plus thresholds, custom and corrected grinders, archive, hostile text
+    const w = await world('backup'), p = await w.open(); await setup(p, w.url, { name: '<img src=x onerror=alert(1)>' });
+    assert.equal(await p.locator('.bean img').count(), 0); await act(p, 'skip-timer').click(); await rate(p, { body: -6, score: 6 });
+    await p.goto(`${w.url}#/settings`); const dl = p.waitForEvent('download'); await act(p, 'export').click(); const file = join(w.site, 'b.json'); await (await dl).saveAs(file);
+    await p.getByText('סימון טריות').click(); await p.locator('[name=green]').fill('14'); await p.getByRole('button', { name: 'שמירת הסימון' }).click(); await p.locator('.row .badge.resting').waitFor();
+    await p.locator('.ginfo .btn').click(); await p.locator('[name=min]').fill('20'); await p.locator('[name=max]').fill('30'); await p.locator('[name=step]').fill('1'); await p.getByRole('button', { name: 'שמירה' }).click();
+    await p.getByText('תוקן ידנית').waitFor();
+    await p.locator('[data-change=grinder]').selectOption('__new'); await p.locator('[name=name]').fill('הסבא'); await p.locator('[name=kind]').selectOption('stepless'); await p.locator('[name=unit]').fill('0.5'); await p.locator('[name=min]').fill('10'); await p.locator('[name=max]').fill('20'); await p.getByRole('button', { name: 'שמירה' }).click();
+    await p.getByText('הוזן ידנית').waitFor(); await w.shot('1-custom'); await p.goto(`${w.url}#/`); await p.getByText('המתכון נבנה על מטחנה אחרת').waitFor();
+    await p.goto(`${w.url}#/settings`); await p.locator('.row').first().click(); await act(p, 'archive').click(); await p.getByText('בארכיון (1)').waitFor();
+    await p.setInputFiles('#file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"app":"other"}') }); await p.getByText('זה לא קובץ גיבוי של האפליקציה').waitFor(); await p.getByText('בארכיון (1)').waitFor();
+    await p.setInputFiles('#file', file); await p.getByRole('button', { name: 'שחזור והחלפה' }).click(); await p.getByText('הגיבוי שוחזר').waitFor();
+    assert.equal(await p.getByText('בארכיון').count(), 0); assert.equal(await p.locator('[data-change=grinder]').inputValue(), 'comandante-c40'); assert.equal(await p.locator('.row .badge.green').count(), 1);
+    await p.goto(`${w.url}#/`); await p.locator('.change').waitFor(); assert.match(await p.locator('.change').innerText(), /פחות מים/);
+    return w;
+  },
+  async review() { // screen-level traces from the independent review
+    const w = await world('review'), p = await w.open(); await setup(p, w.url, { days: 6 });
+    const grind = () => p.locator('[data-stepper=grind] .val').innerText(), home = async () => { await p.goto(`${w.url}#/`); await p.locator('.dial').waitFor(); };
+    // Fast taps all count, and hand edits survive a dose change.
+    await p.evaluate(() => { const b = document.querySelector('[data-name=dose][data-dir="1"]'); for (let i = 0; i < 4; i++) b.click(); });
+    await p.getByText('17 ג׳', { exact: true }).waitFor();
+    await act(p, 'edit-core').click(); await p.locator('[data-name=temp][data-dir="1"]').click(); await p.getByText('96°C').first().waitFor();
+    await p.locator('[data-name=dose][data-dir="-1"]').click(); await p.getByText('16.5 ג׳', { exact: true }).waitFor(); assert.ok(await p.getByText('96°C').count());
+    await act(p, 'reset-core').click(); await p.getByText('95°C').first().waitFor();
+    // Next morning the same open screen shows fresh advice, not "edited by hand".
+    assert.ok(await p.getByText('1:00', { exact: true }).count(), 'resting beans: 60 s bloom');
+    await p.clock.install({ time: Date.now() + 864e5 }); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await p.locator('.bean.on .badge.green').waitFor(); assert.ok(await p.getByText('0:45', { exact: true }).count()); assert.equal(await p.getByText('שונה ידנית').count(), 0);
+    // An unfinished rating survives leaving the screen and a full restart.
+    await act(p, 'skip-timer').click(); await slide(p, 'acidity', 7); await slide(p, 'score', 6); await home(); await p.locator('.banner').first().click();
+    const val = (k) => p.locator(`[data-slider=${k}]`).getAttribute('data-value'); assert.equal(await val('acidity'), '7');
+    await p.clock.runFor(500); await p.reload(); await p.locator('.taste').waitFor(); assert.equal(await val('acidity'), '7'); assert.equal(await val('score'), '6');
+    // Closing the follow-up without answering does not save.
+    await act(p, 'save-taste').click(); await p.locator('dialog.sheet').waitFor(); await p.keyboard.press('Escape'); assert.ok(await p.locator('.taste').count()); assert.match(p.url(), /#\/taste\//);
+    await act(p, 'save-taste').click(); await p.getByRole('button', { name: 'חדה' }).click(); await p.waitForURL(/#\/brew\//);
+    // A hand-picked recipe follows a corrected grind; an impossible number is refused.
+    await act(p, 'lock').click(); await p.locator('.advice.locked').waitFor(); await p.getByText('תיקון הפרטים').click(); const old = Number(await grind());
+    p.once('dialog', (d) => d.accept('250000')); await p.locator('[data-stepper=grind] .val').click(); await p.getByText('צריך להקליד מספר').waitFor(); assert.equal(Number(await grind()), old);
+    p.once('dialog', (d) => d.accept('26')); await p.locator('[data-stepper=grind] .val').click(); assert.equal(await grind(), '26');
+    await act(p, 'save-taste').click(); await p.getByRole('button', { name: 'חדה' }).click(); await p.waitForURL(/#\/brew\//); const url = p.url(); await home(); assert.equal(await grindShown(p), '26');
+    // Deleting the brew behind it removes "my recipe".
+    await p.goto(url); await act(p, 'del-brew').click(); await p.getByRole('button', { name: 'מחיקה', exact: true }).click(); await p.waitForURL(/#\/history/); await home(); assert.equal(await p.locator('.advice.locked').count(), 0);
+    // Sound comes back after a restart in the middle of a brew.
+    await act(p, 'start').click(); await p.locator('#timer').waitFor(); await p.reload(); await p.locator('#sound').waitFor(); await w.shot('1-sound'); await act(p, 'sound').click(); await p.clock.resume(); await p.locator('#sound').waitFor({ state: 'hidden' });
+    return w;
+  },
+  async small() { // smallest supported iPhone, dark mode, every grinder in the list
+    const w = await world('small'), p = await w.open({ viewport: { width: 375, height: 667 }, colorScheme: 'dark' }); await setup(p, w.url, { grinder: 'fellow-ode-2', roast: 'dark', days: 50 }); await w.shot('1-brew-dark'); await noOverflow(p, 'brew');
+    await act(p, 'skip-timer').click(); await w.shot('2-taste-dark'); await noOverflow(p, 'taste'); await rate(p, { bitterness: 7, dryness: 5, score: 4 }); await noOverflow(p, 'result'); await w.shot('3-result-dark');
+    const ids = await p.goto(`${w.url}#/settings`).then(() => p.locator('[data-change=grinder] option:not([disabled])').evaluateAll((o) => o.map((x) => x.value).filter((v) => v !== '__new')));
+    for (const id of ids) { await p.goto(`${w.url}#/settings`); await p.locator('[data-change=grinder]').selectOption(id); await p.locator(`.ginfo a[href="#/grinder/${id}"]`).waitFor(); await noOverflow(p, `settings ${id}`); await p.goto(`${w.url}#/`); await p.locator('.dial').waitFor(); assert.ok(!/NaN|undefined/.test(await p.locator('main').innerText()), id); await noOverflow(p, id); }
+    return w;
+  },
+};
+
+const results = await Promise.all(Object.entries(scenarios).map(async ([name, fn]) => {
+  const t = Date.now();
+  try { const w = await fn(); const errs = w.errors.filter((e) => !/ERR_CONNECTION_REFUSED|Failed to update a ServiceWorker/.test(e)); await w.end(); assert.deepEqual(errs, []); console.log(`ok   ${name} (${Date.now() - t} ms)`); return true; } catch (e) { console.log(`FAIL ${name}: ${e.stack}`); return false; }
+}));
+process.exit(results.every(Boolean) ? 0 : 1);
