@@ -51,3 +51,10 @@ test('every engine result has Hebrew wording', () => {
   for (const c of ['ageCompare', 'ageNow', 'grinderChanged', 'filterChanged', 'doseChanged']) assert.ok(warningText({ code: c, a: 1, b: 2 }));
   assert.ok(isPerfect && testText(null) === null);
 });
+test('every icon and opening image that is linked exists, in the size it is linked for', async () => {
+  const { readFileSync } = await import('node:fs'), root = new URL('../../', import.meta.url), size = (f) => { const b = readFileSync(new URL(f, root)); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  const page = readFileSync(new URL('index.html', root), 'utf8'), shots = [...page.matchAll(/device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\).*href="(.+?)"/g)];
+  assert.ok(shots.length > 10); for (const [, w, h, d, f] of shots) assert.deepEqual(size(f), [w * d, h * d], f);
+  assert.deepEqual(size(/apple-touch-icon" href="(.+?)"/.exec(page)[1]), [180, 180]);
+  for (const i of JSON.parse(readFileSync(new URL('manifest.webmanifest', root), 'utf8')).icons) assert.equal(size(i.src).join('x'), i.sizes);
+});

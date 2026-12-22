@@ -7,8 +7,9 @@ import { join } from 'node:path';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const walk = (d) => readdirSync(join(root, d)).sort().flatMap((f) => { const p = `${d}/${f}`; return statSync(join(root, p)).isDirectory() ? walk(p) : [p]; });
+// The opening images are fetched by iOS itself when the app is added to the home screen.
 export function manifest() {
-  const files = ['index.html', 'manifest.webmanifest', ...walk('css'), ...walk('js'), ...walk('icons').filter((f) => f.endsWith('.png'))];
+  const files = ['index.html', 'manifest.webmanifest', ...walk('css'), ...walk('js'), ...walk('icons').filter((f) => f.endsWith('.png') && !f.includes('/splash/'))];
   const h = createHash('sha256');
   for (const f of files) h.update(f).update('\0').update(readFileSync(join(root, f))).update('\0');
   return { version: h.digest('hex').slice(0, 12), files };
