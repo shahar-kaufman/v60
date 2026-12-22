@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --bg: #0f1614; --card: #1a2421; --ink: #eef3f0; --soft: #a3b1ab; --line: #2d3a35; --fill: #27332f;
+  --bg: #0f1614; --card: #1a2421; --ink: #eef3f0; --soft: #a3b1ab; --line: #2d3a35; --fill: #27332f; --edge: #667a72;
   /* accent: filled buttons, always with on-accent text. mark: links, thin lines and small marks on the dark background. */
   --accent: #a05a30; --on-accent: #fff; --mark: #d9a26c; --tint: #38271c;
   --good: #7fd6a6; --good-bg: #17382a; --warn: #f2c869; --warn-bg: #3a2f12; --bad: #f59a94; --bad-bg: #43201f; --rest: #93c4ee; --rest-bg: #1a3247;
@@ -106,17 +106,17 @@ main > .stepper, .used { background: var(--card); border-radius: var(--r); paddi
 .zone, .thumb { position: absolute; }
 .zone { top: 19px; height: 10px; background: var(--good); opacity: .4; }
 .thumb { top: 4px; width: 40px; height: 40px; margin-inline-start: -20px; border-radius: 50%; background: var(--mark); border: 4px solid var(--card); box-shadow: 0 1px 5px rgb(0 0 0 / .35); }
-.slider[data-value=""] .thumb { background: var(--line); }
+.slider[data-value=""] .thumb { background: var(--soft); }
 .slider-ends { display: flex; justify-content: space-between; font-size: .8rem; color: var(--soft); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { min-height: 44px; padding: 6px 16px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--card); } .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chip { min-height: 44px; padding: 6px 16px; border-radius: 99px; border: 1.5px solid var(--edge); background: var(--card); } .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 details { display: flex; flex-direction: column; } details > *:not(summary) { margin-top: 12px; } summary { min-height: 44px; display: flex; align-items: center; color: var(--mark); cursor: pointer; } summary::before { content: "‹"; margin-inline-end: 8px; transition: transform .15s; } details[open] > summary::before { transform: rotate(-90deg); }
 
 .field { display: flex; flex-direction: column; gap: 5px; } .field > span { font-size: .92rem; color: var(--soft); }
-.field input, .field select, .field textarea { width: 100%; min-height: 52px; padding: 10px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); font-size: 17px; -webkit-appearance: none; appearance: none; }
+.field input, .field select, .field textarea { width: 100%; min-height: 52px; padding: 10px 14px; border: 1.5px solid var(--edge); border-radius: 12px; background: var(--card); font-size: 17px; -webkit-appearance: none; appearance: none; }
 .field select { background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(-45deg, transparent 50%, var(--soft) 50%); background-size: 7px 7px; background-repeat: no-repeat; background-position: 18px 55%, 24px 55%; padding-inline-end: 42px; }
 .seg { display: flex; border: 0; padding: 0; margin: 0; gap: 8px; } .seg legend { font-size: .92rem; color: var(--soft); padding: 0 0 5px; } .seg label { flex: 1; }
-.seg input { position: absolute; opacity: 0; } .seg span { display: grid; place-items: center; min-height: 52px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); } .seg input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; } .seg input:focus-visible + span { outline: 3px solid var(--mark); outline-offset: 2px; }
+.seg input { position: absolute; opacity: 0; } .seg span { display: grid; place-items: center; min-height: 52px; border: 1.5px solid var(--edge); border-radius: 12px; background: var(--card); } .seg input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; } .seg input:focus-visible + span { outline: 3px solid var(--mark); outline-offset: 2px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 60px; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); padding: 8px 0; } .row > span:not(.rscore, .badge) { flex: 1; min-width: 0; display: flex; flex-direction: column; } .row b { overflow: hidden; text-overflow: ellipsis; }
 .rscore { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; background: var(--fill); font-weight: 700; } .star { font-style: normal; font-size: .8rem; color: var(--good); font-weight: 650; }
 .ginfo { display: flex; flex-direction: column; gap: 10px; } .src { border-radius: 99px; padding: 2px 10px; font-size: .85rem; font-weight: 600; background: var(--fill); } .src.official, .src.start { background: var(--good-bg); color: var(--good); } .src.estimate { background: var(--warn-bg); color: var(--warn); }
@@ -136,5 +136,5 @@ details { display: flex; flex-direction: column; } details > *:not(summary) { ma
 
 /* see shield() in ui.js */
 .shield { position: fixed; z-index: 30; touch-action: manipulation; }
-.toast { position: fixed; inset-inline: 16px; bottom: calc(76px + var(--safe-b)); z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 588px; margin: 0 auto; padding: 14px 18px; border-radius: 14px; background: var(--ink); color: var(--bg); box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+.toast { position: fixed; inset-inline: 16px; bottom: calc(76px + var(--safe-b)); z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 588px; margin: 0 auto; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--edge); background: var(--fill); color: var(--ink); box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
 .sheet { width: 100%; max-width: 620px; margin: auto auto 0; border: 0; border-radius: 24px 24px 0 0; padding: 24px 18px calc(20px + var(--safe-b)); background: var(--card); color: var(--ink); } .sheet p { margin-top: 8px; color: var(--soft); } .sheet .stack { margin-top: 18px; } .sheet .btn { min-height: 60px; } .sheet .btn:not(.danger, .quiet) { background: var(--tint); color: var(--ink); } .sheet::backdrop { background: rgb(0 0 0 / .45); }

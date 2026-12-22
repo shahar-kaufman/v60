@@ -35,7 +35,7 @@ function cleanText(o, keys) {
 }
 function cleanCoffee(c) {
   const out = cleanText(c, ['name', 'roaster', 'origin', 'process', 'notes', 'roastDate']);
-  if (c.since != null && !num(c.since, 0, 1e14)) delete out.since;
+  for (const k of ['since', 'exploringAt']) if (c[k] != null && !num(c[k], 0, 1e14)) delete out[k];
   return out;
 }
 function cleanBrew(b0) {

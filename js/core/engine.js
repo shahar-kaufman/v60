@@ -526,6 +526,8 @@ export function updateLock(coffee, brew) {
     return locked.manual ? { ...coffee, locked: lockFrom(brew, true) } : { ...coffee, ...UNLOCKED };
   }
   if (!perfect || (locked && !coffee.exploring)) return coffee;
+  // A note or a second rating on a cup from before the experiment is not its result.
+  if (coffee.exploring && (brew.tasting.ratedAt ?? brew.createdAt) < (coffee.exploringAt ?? coffee.since ?? 0)) return coffee;
   // An experiment that also came out perfect replaces the recipe only if it is at least as good.
   // After a decline the old score no longer holds, so any perfect cup does.
   if (locked && !coffee.since && locked.score != null && effectiveTaste(brew.tasting).score < locked.score) return { ...coffee, exploring: false };
@@ -548,7 +550,7 @@ export function lockFrom(brew, manual = false) {
 }
 
 // `coffee.since`: cups before this moment say nothing about the beans as they are now.
-export const startExploring = (coffee, since = null) => ({ ...coffee, exploring: true, since });
+export const startExploring = (coffee, since = null, now = null) => ({ ...coffee, exploring: true, exploringAt: now, since });
 export const stopExploring = (coffee, now) => ({ ...coffee, exploring: false, since: now });
 export const lockByHand = (coffee, brew, now) => ({ ...coffee, locked: lockFrom(brew, true), exploring: false, since: now });
 export const newBag = (coffee, now) => ({ ...coffee, archived: false, exploring: false, since: now });

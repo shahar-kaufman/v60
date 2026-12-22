@@ -569,7 +569,7 @@ const actions = {
   },
   'edit-core': () => { draft.editing = true; refresh(); },
   'reset-core': () => { draft = null; refresh(); },
-  explore: async (el) => { const c = coffeeById(S.draftCoffee.id); await persist({ coffees: [startExploring(c, +el.dataset.since || null)] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
+  explore: async (el) => { const c = coffeeById(S.draftCoffee.id); await persist({ coffees: [startExploring(c, +el.dataset.since || null, Date.now())] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
   unexplore: async () => { await persist({ coffees: [stopExploring(coffeeById(S.draftCoffee.id), Date.now())] }); draft = null; refresh(); },
   start: async () => { device.unlockAudio(); const brew = newBrew(); await persist({ kv: { active: { brew, startedAt: Date.now() + 3000 } } }); go('#/timer'); },
   'skip-timer': async () => { const brew = newBrew(); await persist({ brews: [brew] }); go(`#/taste/${brew.id}`); },

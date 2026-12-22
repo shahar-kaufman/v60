@@ -133,3 +133,18 @@ test('bag: the request asks for exactly what is read, and says nothing personal'
   const asked = BAG_PROMPT.split('\n').filter((l) => /^[a-z ]+:$/.test(l)); assert.equal(asked.length, 7);
   assert.equal(Object.keys(read(asked.map((l, i) => `${l} ${{ 4: 'dark', 5: '2026-12-10' }[i] || 'x'}`).join('\n'))).length, 7);
 });
+test('final QA S1: saving an older cup does not end a running experiment', () => {
+  const lab = new Lab(); lab.brew({ score: 8.5 }); const older = lab.brew({ score: 9 }), lock = lab.coffee.locked; assert.ok(lock);
+  for (const since of [null, 3]) {
+    const c = startExploring(lab.coffee, since, 10);
+    assert.equal(updateLock(c, { ...older, tasting: { ...older.tasting, notes: 'x' } }), c);
+    assert.equal(updateLock(c, { ...older, tasting: { ...older.tasting, score: 8 } }), c);
+    const result = { ...older, id: 'new', createdAt: 11 }; assert.equal(updateLock(c, result).locked.brewId, 'new'); assert.equal(updateLock(c, result).exploring, false);
+    assert.equal(updateLock(c, { ...older, id: 'late', tasting: { ...older.tasting, ratedAt: 12 } }).locked.brewId, 'late', 'brewed before, first rated now');
+  }
+});
+test('final QA S2: "not stated" in other words stays empty; real names do not', () => {
+  for (const v of ['לא מצוין על השקית', 'not listed', 'Not specified on the bag', 'לא ברור', 'לא צוין', 'אינו מופיע', 'unclear', 'No information', 'לא רשום', '(לא קריא)']) assert.deepEqual(Object.keys(parseBag(`name: A\nroaster: ${v}`)), ['name'], v);
+  for (const v of ['Notting Hill', 'Nomad', 'No. 6', 'Unclearly', 'לאון', 'לא רק קפה', 'אינדונזיה', 'Noted Coffee', 'None Such Roasters']) assert.equal(parseBag(`name: A\nroaster: ${v}`).roaster, v);
+  assert.equal(parseBag('name: A\nroast: Light roast').roast, 'light'); assert.equal(parseBag('name: A\nroast: Medium-Light').roast, undefined);
+});

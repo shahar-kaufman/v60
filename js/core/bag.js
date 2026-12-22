@@ -31,9 +31,10 @@ const LABELS = {
   notes: ['notes', 'tasting notes', 'הערות', 'טעמים', 'תווי טעם', 'תווי הטעם'],
 };
 const FIELD = Object.fromEntries(Object.entries(LABELS).flatMap(([k, names]) => names.map((n) => [n, k])));
-const ROAST = { light: 'light', medium: 'medium', dark: 'dark', 'בהירה': 'light', 'בינונית': 'medium', 'כהה': 'dark' };
+const ROAST = { light: 'light', medium: 'medium', dark: 'dark', 'light roast': 'light', 'medium roast': 'medium', 'dark roast': 'dark', 'בהירה': 'light', 'בהיר': 'light', 'בינונית': 'medium', 'בינוני': 'medium', 'כהה': 'dark' };
 const PROCESS = { washed: 'שטוף', natural: 'טבעי', honey: 'האני', anaerobic: 'אנאירובי' }; // as the form suggests them
-const EMPTY = /^(?:[-–—?.]*|n\/?a|none|null|unknown|empty|not (?:printed|readable|visible|specified|available|stated|found)|לא (?:מודפס|מודפסת|קריא|קריאה|ידוע|ידועה|מופיע|מופיעה|צוין|צוינה|נמצא|נמצאה)|ריק|ריקה|אין)$/i;
+// "Nothing there", in the ways an answer may say it, also with more words after it.
+const EMPTY = /^(?:[-–—?.]*|n\/?a|none|null|unknown|empty|ריק|ריקה|אין)$|^(?:(?:not|isn't|no) (?:printed|readable|visible|specified|available|stated|found|listed|shown|clear|legible|mentioned|indicated|provided|given|information|info|data)|unclear|unreadable|illegible|(?:לא|אינו|אינה) (?:מודפס|קריא|ידוע|מופיע|צוינ?|מצוינ?|ברור|כתוב|נמצא|רשומ?|זוהה|ניתן)|אין (?:מידע|נתון|פרטים)|(?:not )?applicable)(?![a-z])/i;
 const MAX = { notes: 500 }, MAX_LINE = 80, MAX_INPUT = 20000, MAX_AGE = 730;
 
 const strip = (s) => s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/[\u0000-\u0009\u000b-\u001f\u007f\u00a0]/g, ' ');
