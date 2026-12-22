@@ -1,0 +1,12 @@
+{
+  "name": "v60",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "TZ=Asia/Jerusalem node --test \"tests/unit/*.test.mjs\"",
+    "build": "node tools/build-sw.mjs",
+    "serve": "node tools/serve.mjs",
+    "e2e": "node tests/e2e/run.mjs"
+  }
+}
