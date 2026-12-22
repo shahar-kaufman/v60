@@ -10,6 +10,7 @@ export const DEAD_ZONE = 2;     // |value| up to this counts as "just right"
 export const TASTE_NOISE = 3;   // a taste change smaller than this is noise
 export const SCORE_NOISE = 1;   // a score change smaller than this is noise
 export const HIGH_SCORE = 8;    // score needed, with everything "just right", to lock "my recipe"
+export const DECLINE = 1.5;     // points below the saved score, two cups in a row, that mean "my recipe" stopped working
 export const TIME_MARGIN = 10;  // seconds outside the target window that still count as on time
 
 export const ATTRS = ['acidity', 'bitterness', 'sweetness', 'body', 'dryness'];
@@ -342,12 +343,13 @@ const failed = (t) => t && (t.outcome === 'worse' || t.outcome === 'noEffect');
 // ---------- next suggestion ----------
 
 /**
- * @param coffee   { roast, locked, exploring }
+ * @param coffee   { roast, locked, exploring, since }
  * @param brews    all brews of this coffee
  * @param first    { core, notes } recipe to use when there is no history
  * @param grinders function id -> grinder, for history made on another grinder
  * @returns {{ mode, core, baseBrewId, change, diagnosis, test, confidence, warnings, notes, why }}
  * mode: first | locked | change | repeat | rebase | hold | exhausted
+ * A locked recipe that stopped working also has `decline`.
  */
 export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, thresholds = DEFAULT_THRESHOLDS, first, grinders = () => null }) {
   const roast = coffee.roast;
@@ -368,10 +370,12 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
     if (L.filterId !== filter.id) warnings.push({ code: 'filterChanged' });
     if (doseDiffers(L.core.dose, dose)) warnings.push({ code: 'doseChanged', a: L.core.dose, b: dose });
     warnAge(L.ageDays);
-    return out('locked', core, { baseBrewId: L.brewId });
+    return out('locked', core, { baseBrewId: L.brewId, decline: declineOf({ coffee, brews, grinder, filter, dose, thresholds }) });
   }
 
-  const rated = brews.filter(isRated);
+  // When "my recipe" stopped working, only the cups since then show how the beans are now.
+  const every = brews.filter(isRated), recent = coffee.exploring && coffee.since ? every.filter((b) => b.createdAt >= coffee.since) : every;
+  const rated = recent.length ? recent : every;
   if (!rated.length) return out('first', first.core, { notes: first.notes, confidence: 1 });
 
   // History is only comparable on the same grinder, paper and roughly the same dose.
@@ -422,8 +426,8 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
   const middle = test?.crossed && test.variable && !beaten ? between(current.core, test.variable, test.from, test.crossed.share, grinder).find((c) => !known(c)) : null;
   const base = helped || middle ? current : best;
   let diag = diagnoseGroup(base, roast);
-  // Asked for a change although the average is perfect: use the latest cup if it was off.
-  if (diag.kind === 'perfect' && coffee.exploring && current === base) {
+  // Asked for a change although the average shows no flaw: use the latest cup if it was off.
+  if (['perfect', 'unclear'].includes(diag.kind) && coffee.exploring && current === base) {
     const latest = diagnoseBrew(lastBrew, roast);
     if (latest.kind !== 'unclear') diag = latest;
   }
@@ -512,24 +516,23 @@ function whyAfter(test, o, returnTo, beaten) {
 
 /** Returns the coffee with its locked recipe updated after `brew` was rated (or re-rated). */
 export function updateLock(coffee, brew) {
-  const locked = coffee.locked || null;
-  if (isPerfect(brew.tasting)) {
-    if (locked && locked.brewId !== brew.id) {
-      if (!coffee.exploring) return coffee;
-      // An experiment that also came out perfect replaces the recipe only if it is at least as good.
-      if (locked.score != null && effectiveTaste(brew.tasting).score < locked.score) return { ...coffee, exploring: false };
-    }
-    return { ...coffee, locked: lockFrom(brew), exploring: false };
-  }
+  const locked = coffee.locked || null, perfect = isPerfect(brew.tasting);
   if (locked && locked.brewId === brew.id) {
+    // The same cup, corrected: a running experiment goes on, and `since` stays.
+    if (perfect) return { ...coffee, locked: lockFrom(brew) };
     // Chosen by hand: keep it, but follow corrections to what was really brewed.
-    return locked.manual ? { ...coffee, locked: lockFrom(brew, true) } : { ...coffee, locked: null, exploring: false };
+    return locked.manual ? { ...coffee, locked: lockFrom(brew, true) } : { ...coffee, ...UNLOCKED };
   }
-  return coffee;
+  if (!perfect || (locked && !coffee.exploring)) return coffee;
+  // An experiment that also came out perfect replaces the recipe only if it is at least as good.
+  // After a decline the old score no longer holds, so any perfect cup does.
+  if (locked && !coffee.since && locked.score != null && effectiveTaste(brew.tasting).score < locked.score) return { ...coffee, exploring: false };
+  return { ...coffee, locked: lockFrom(brew), exploring: false, since: null };
 }
+const UNLOCKED = { locked: null, exploring: false, since: null };
 
 /** Deleting the brew behind "my recipe" removes the lock as well. */
-export const unlockIfDeleted = (coffee, brewId) => (coffee.locked?.brewId === brewId ? { ...coffee, locked: null, exploring: false } : coffee);
+export const unlockIfDeleted = (coffee, brewId) => (coffee.locked?.brewId === brewId ? { ...coffee, ...UNLOCKED } : coffee);
 
 export function lockFrom(brew, manual = false) {
   // The time that produced the good cup becomes the target from now on; the pours stay as they were brewed.
@@ -540,4 +543,28 @@ export function lockFrom(brew, manual = false) {
     score: brew.tasting ? effectiveTaste(brew.tasting).score : null,
     target: t != null ? { min: Math.max(last, Math.round(t - 10)), max: Math.round(t + 10), base: { min: base.min, max: base.max } } : brew.target, at: brew.createdAt, manual,
   };
+}
+
+// `coffee.since`: cups before this moment say nothing about the beans as they are now.
+export const startExploring = (coffee, since = null) => ({ ...coffee, exploring: true, since });
+export const stopExploring = (coffee, now) => ({ ...coffee, exploring: false, since: now });
+export const lockByHand = (coffee, brew, now) => ({ ...coffee, locked: lockFrom(brew, true), exploring: false, since: now });
+export const newBag = (coffee, now) => ({ ...coffee, archived: false, exploring: false, since: now });
+
+/**
+ * "My recipe" stopped working: its last two cups were both clearly weaker than when it was saved, with the same flaw.
+ * @returns {{ since:number, scores:number[], saved:number } | null}
+ */
+export function declineOf({ coffee, brews, grinder, filter, dose, thresholds = DEFAULT_THRESHOLDS }) {
+  const L = coffee.locked;
+  if (!L || L.score == null || L.grinderId !== grinder.id || L.filterId !== filter.id || doseDiffers(L.core.dose, dose)) return null;
+  const from = coffee.since || L.at;
+  const [a, b] = brews.filter((x) => isRated(x) && x.id !== L.brewId && x.createdAt >= from && x.grinderId === L.grinderId && x.filterId === L.filterId
+    && !doseDiffers(x.actual.dose, L.core.dose) && !changedVars(L.core, x.actual, grinder).length).sort((x, y) => x.createdAt - y.createdAt).slice(-2);
+  if (!b || agesFarApart(a.ageDays, b.ageDays, thresholds)) return null;
+  const scores = [a, b].map((x) => effectiveTaste(x.tasting).score);
+  if (scores.some((s) => s > L.score - DECLINE)) return null;
+  const [da, db] = [a, b].map((x) => diagnoseBrew(x, coffee.roast)), both = diagnoseGroup(groupBrews([a, b], grinder)[0], coffee.roast);
+  const shared = da.kind === db.kind || da.evidence.some((e) => !e.startsWith('time') && db.evidence.includes(e));
+  return shared && !['perfect', 'fine', 'unclear'].includes(both.kind) ? { since: a.createdAt, scores, saved: L.score } : null;
 }

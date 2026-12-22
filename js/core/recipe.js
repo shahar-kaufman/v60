@@ -45,17 +45,34 @@ export function calibration({ coffee, coffees = [], brews = [], grinder }) {
   return { offset, count: pool.length, sameProcess: pool[0].sameProcess };
 }
 
+/** Prefers stronger or weaker coffee? -1 / +1 when the last two recipes saved for other coffees moved the ratio the same way, else 0. */
+export function strengthHabit({ coffee, coffees = [] }) {
+  const moved = coffees.filter((c) => c.id !== coffee.id && c.locked?.score >= 8).sort((a, b) => b.locked.at - a.locked.at).slice(0, 2)
+    .map((c) => c.locked.core.ratio - (ROASTS[c.roast] || ROASTS.medium).ratio);
+  return moved.length === 2 && moved.every((d) => Math.abs(d) >= 0.5) && moved[0] * moved[1] > 0 ? Math.sign(moved[0]) : 0;
+}
+
 /** First recipe for a coffee, with the reasons for each adjustment. */
-export function firstRecipe({ coffee, grinder, dose, freshnessKey, learned }) {
+export function firstRecipe({ coffee, grinder, dose, freshnessKey, learned, strength = 0 }) {
   const r = ROASTS[coffee.roast] || ROASTS.medium;
   const notes = [];
   let grind = startGrind(grinder, coffee.roast);
   let bloomTime = 45;
   if (learned) { grind += learned.offset; notes.push('learned'); }
+  const ratio = Math.min(LIMITS.ratio[1], Math.max(LIMITS.ratio[0], r.ratio + strength));
+  if (ratio !== r.ratio) notes.push('strength');
   if (freshnessKey === 'resting') { bloomTime = 60; notes.push('resting'); }
   if (freshnessKey === 'yellow' || freshnessKey === 'red') { grind -= grindStep(grinder); notes.push('old'); }
-  const core = { dose, ratio: r.ratio, temp: r.temp, grind: clampGrind(grinder, grind), bloomMult: 3, bloomTime, pours: 3, split: 0 };
+  const core = { dose, ratio, temp: r.temp, grind: clampGrind(grinder, grind), bloomMult: 3, bloomTime, pours: 3, split: 0 };
   return { core, notes };
+}
+
+/** The dose used most in the last ten brews, or null when none was used at least three times. */
+export function usualDose(brews) {
+  const last = [...brews].sort((a, b) => b.createdAt - a.createdAt).slice(0, 10).map((b) => b.actual.dose);
+  const times = (d) => last.filter((x) => x === d).length;
+  const top = last.reduce((a, d) => (times(d) > times(a) ? d : a), last[0]);
+  return times(top) >= 3 ? top : null;
 }
 
 export const waterOf = (core) => Math.round(core.dose * core.ratio);

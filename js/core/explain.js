@@ -4,6 +4,12 @@ import { mmss, SPLIT_LABEL } from './recipe.js';
 
 export const ATTR_LABEL = { acidity: 'חמיצות', bitterness: 'מרירות', sweetness: 'מתיקות', body: 'גוף', dryness: 'יובש בפה' };
 
+/** What each slider is about, for the first ratings. */
+export const ATTR_HELP = {
+  acidity: 'כמו לימון או תפוח ירוק.', bitterness: 'כמו שוקולד מריר. נשארת אחרי הבליעה.', sweetness: 'כמו פרי בשל או סוכר חום.',
+  body: 'כמה הקפה סמיך בפה. מים מול חלב.', dryness: 'כמו תה שנשרה יותר מדי זמן.',
+};
+
 export const KIND_TITLE = {
   under: 'מיצוי חסר', over: 'מיצוי יתר', uneven: 'מיצוי לא אחיד', lowSweet: 'מאוזן, אבל חסרה מתיקות',
   bright: 'החמיצות בולטת מדי', weak: 'חלש מדי', strong: 'חזק מדי', flat: 'שטוח, חסר חיות', cloying: 'מתוק מדי ביחס לשאר',
@@ -166,6 +172,7 @@ export function warningText(w) {
 }
 
 export const NOTE_TEXT = {
+  strength: 'היחס הותאם לפי שני הקפות האחרונים שיש להם מתכון שמור.',
   learned: 'הטחינה הותאמה לפי חליטות טובות שלך בקפה דומה.',
   resting: 'הפולים עוד נחים, ולכן הבלום ארוך יותר.',
   old: 'הפולים כבר לא טריים, ולכן הטחינה מעט דקה יותר.',

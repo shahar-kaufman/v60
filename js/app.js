@@ -4,11 +4,12 @@ import * as device from './device.js';
 import { GRINDERS, KIND_LABEL, resolveGrinder, formatGrind, parseGrind, snapGrind, unitWord, grindStep, grindBounds, grindEntryLimits, validateGrinder } from './core/grinders.js';
 import { FILTERS, FLOW, resolveFilter } from './core/filters.js';
 import { DEFAULT_THRESHOLDS, ageInDays, freshness, validThresholds, correctedAges } from './core/freshness.js';
-import { ROASTS, LIMITS, SPLIT_LABEL, firstRecipe, calibration, schedule, targetTime, shiftTarget, timeLimits, measuredTime, waterOf, changedVars, mmss } from './core/recipe.js';
-import { ATTRS, DEAD_ZONE, suggest, diagnoseBrew, isRated, effectiveTaste, updateLock, unlockIfDeleted, lockFrom, isPerfect } from './core/engine.js';
+import { ROASTS, LIMITS, SPLIT_LABEL, firstRecipe, calibration, strengthHabit, usualDose, doseDiffers, schedule, targetTime, shiftTarget, timeLimits, measuredTime, waterOf, changedVars, mmss } from './core/recipe.js';
+import { ATTRS, DEAD_ZONE, suggest, diagnoseBrew, isRated, effectiveTaste, updateLock, unlockIfDeleted, isPerfect, startExploring, stopExploring, lockByHand, newBag } from './core/engine.js';
 import * as say from './core/explain.js';
 import { buildSummary } from './core/summary.js';
 import { makeBackup, parseBackup } from './core/backup.js';
+import { BAG_PROMPT, parseBag, sameCoffee, bagDetails, isNextBag } from './core/bag.js';
 
 const DEFAULTS = { grinderId: null, filterId: 'hario-tabbed', dose: 15, coffeeId: null, thresholds: { ...DEFAULT_THRESHOLDS }, customGrinders: [], grinderOverrides: {}, customFilters: [], filterFlow: {}, lastBackup: null };
 const S = { coffees: [], brews: [], settings: { ...DEFAULTS }, active: null, drafts: {}, update: null };
@@ -94,7 +95,7 @@ function suggestionFor(coffee, dose = S.settings.dose) {
   const grinder = grinderOf(S.settings.grinderId);
   if (!coffee || !grinder) return null;
   const filter = filterOf(S.settings.filterId), age = ageInDays(coffee.roastDate);
-  const first = firstRecipe({ coffee, grinder, dose, freshnessKey: fresh(coffee).key, learned: calibration({ coffee, coffees: S.coffees, brews: S.brews, grinder }) });
+  const first = firstRecipe({ coffee, grinder, dose, freshnessKey: fresh(coffee).key, learned: calibration({ coffee, coffees: S.coffees, brews: S.brews, grinder }), strength: strengthHabit({ coffee, coffees: S.coffees }) });
   return suggest({ coffee, brews: brewsOf(coffee.id), grinder, filter, dose, ageDays: age, thresholds: S.settings.thresholds, first, grinders: grinderOf });
 }
 /** Target window; "my recipe" keeps the time that produced the good cup. */
@@ -162,6 +163,14 @@ function stepTime(b, dir) {
   const t = draft.time + dir * 5;
   return t < lo ? null : Math.min(hi, t);
 }
+const setDose = (d) => saveSettings({ dose: Math.min(LIMITS.dose[1], Math.max(LIMITS.dose[0], Math.round(d * 10) / 10)) });
+async function typeDose() {
+  const v = prompt('כמות קפה (גרם)', num1(S.settings.dose));
+  if (v == null) return;
+  const n = /^\d+([.,]\d+)?$/.test(v.trim()) ? Number(v.trim().replace(',', '.')) : NaN, [lo, hi] = LIMITS.dose;
+  if (!(n >= lo && n <= hi)) { toast(`צריך להקליד מספר בין ${lo} ל־${hi}`); return; }
+  await setDose(n); refresh();
+}
 async function typeGrind(g, current) {
   const v = prompt(`מספר הטחינה (${unitWord(g)})`, formatGrind(g, current));
   if (v == null) return null;
@@ -181,12 +190,13 @@ function adviceView(s, g) {
   const explore = c0?.archived ? '' : html`<button class="btn quiet" data-act="explore">הצעה לשינוי בכל זאת</button>`;
   const stopExploring = canStop ? html`<button class="btn quiet" data-act="unexplore">${S.draftCoffee.locked ? 'חזרה למתכון שלי' : 'הפסקת ההצעות'}</button>` : '';
   const conf = (n) => html`<div class="conf" role="img" aria-label="ביטחון ${say.CONFIDENCE[n]}"><span>ביטחון ${say.CONFIDENCE[n]}</span>${[1, 2, 3].map((i) => html`<i class="${i <= n ? 'on' : ''}"></i>`)}</div>`;
+  if (s.decline) return html`<section class="advice"><h2>המתכון שלי</h2><p>שתי הכוסות האחרונות קיבלו ${num1(s.decline.scores[0])} ו־${num1(s.decline.scores[1])}, לעומת ${num1(s.decline.saved)} כשהמתכון נשמר.</p>${warn}${c0?.archived ? '' : html`<button class="btn quiet" data-act="explore" data-since="${s.decline.since}">הצעה לשינוי</button>`}</section>`;
   if (s.mode === 'locked') return html`<section class="advice locked"><h2>המתכון שלי</h2><p>${c0?.locked?.score != null ? `נשמר מחליטה עם הציון ${num1(c0.locked.score)}. ` : ''}אין הצעות לשינוי.</p>${warn}${explore}</section>`;
   if (s.mode === 'first') return html`<section class="advice"><h2>מתכון התחלתי</h2><p>לפי דרגת הקלייה, גיל הפולים והפילטר. אחרי הדירוג הראשון ההצעות יהיו לפי הטעם שלך.</p>${s.notes.map((n) => html`<p class="note">${say.NOTE_TEXT[n]}</p>`)}</section>`;
   if (s.mode === 'rebase') return html`<section class="advice"><h2>אותו מתכון, ציוד או כמות חדשים</h2><p>קודם חולטים את המתכון הטוב ביותר בלי שינוי נוסף, כדי לראות מה השתנה.</p>${warn}</section>`;
   if (s.mode === 'repeat') return html`<section class="advice">${testBlock}<h2>לחזור על אותו מתכון</h2><p>${say.REPEAT_TEXT[s.repeatReason]}</p>${warn}${stopExploring}</section>`;
   if (s.mode === 'hold') return html`<section class="advice">${testBlock}<h2>אין מה לשנות</h2><p>${say.detectedText(s.diagnosis).text} כדאי להמשיך עם המתכון הזה.</p>${back}${warn}${explore}</section>`;
-  if (s.mode === 'exhausted') return html`<section class="advice">${testBlock}<h2>המתכון הטוב ביותר עד עכשיו</h2><p>כל השינויים שמתאימים לאבחון כבר נוסו. אולי זה האופי של הקפה. אפשר להעתיק סיכום ולהתייעץ עם Claude.</p>${back}${warn}${stopExploring}</section>`;
+  if (s.mode === 'exhausted') return html`<section class="advice">${testBlock}<h2>המתכון הטוב ביותר עד עכשיו</h2><p>כל השינויים שמתאימים לאבחון כבר נוסו. כדאי לבדוק מה שלא במתכון: מים אחרים, ניקוי המטחנה, שטיפת הנייר ויישור הקפה לפני המזיגה. אם זה לא עוזר, אפשר להעתיק סיכום ולהתייעץ עם Claude.</p>${back}${warn}${stopExploring}</section>`;
   const d = say.detectedText(s.diagnosis), c = s.change;
   return html`<section class="advice">${testBlock}${back}
     <h2>${s.returnTo ? `מה היה במתכון ההוא: ${d.title}` : d.title}</h2><p>${d.text}</p>
@@ -204,10 +214,12 @@ function brewScreen() {
   const g = grinderOf(S.settings.grinderId);
   const coffee = list.find((c) => c.id === S.settings.coffeeId) || list[0];
   S.draftCoffee = coffee;
-  const pending = S.brews.filter((b) => !isRated(b) && Date.now() - b.createdAt < 864e5).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const pending = S.brews.filter((b) => !isRated(b) && !b.skipped && Date.now() - b.createdAt < 864e5).sort((a, b) => b.createdAt - a.createdAt)[0];
   const cooling = !pending && S.brews.filter((b) => isRated(b) && !b.tasting.cool && Date.now() - b.createdAt < 5400e3).sort((a, b) => b.createdAt - a.createdAt)[0];
   const since = S.brews.filter((b) => b.createdAt > (S.settings.lastBackup || 0)).length;
-  const s = coffee && g ? suggestionFor(coffee) : null;
+  const s = coffee && g ? suggestionFor(coffee) : null, dose = S.settings.dose;
+  const below = s && ['first', 'locked', 'hold'].includes(s.mode) && !s.decline; // nothing to change: the recipe comes first
+  const most = usualDose(S.brews), usual = most != null && doseDiffers(most, dose) ? most : null;
   if (s) {
     // Rebuilt whenever the advice changes (a new day, a corrected brew); hand edits survive a dose change.
     const key = [coffee.id, coffee.exploring, g.id, S.settings.filterId, S.brews.length].join('|');
@@ -220,17 +232,18 @@ function brewScreen() {
     ${pending && html`<a class="banner" href="#/taste/${pending.id}"><b>החליטה האחרונה מחכה לדירוג</b><span dir="auto">${coffeeById(pending.coffeeId)?.name}</span></a>`}
     ${cooling && html`<a class="banner soft" href="#/cool/${cooling.id}"><b>הקפה התקרר? אפשר לדרג שוב</b><span dir="auto">${coffeeById(cooling.coffeeId)?.name}</span></a>`}
     ${S.update && html`<button class="banner soft" data-act="update"><b>יש גרסה חדשה</b><span>לגעת כדי לעדכן. הנתונים נשמרים.</span></button>`}
-    ${since >= 8 && html`<a class="banner soft" href="#/settings"><b>${since} חליטות עדיין לא מגובות</b><span>לגיבוי בהגדרות</span></a>`}
+    ${since >= 8 && html`<button class="banner soft" data-act="export"><b>${since} חליטות עדיין לא מגובות</b><span>לגעת כדי לשמור קובץ, עדיף ב־iCloud Drive</span></button>`}
     ${!g && html`<section class="empty"><h2>איזו מטחנה יש לך?</h2><p>הבחירה קובעת את מספר הטחינה ואת גודל השינויים.</p><a class="btn" href="#/settings">בחירת מטחנה</a></section>`}
     ${!coffee && html`<section class="empty"><h2>איזה קפה חולטים?</h2><p>אחרי הוספת קפה יופיע כאן מתכון מלא.</p><a class="btn ${g ? '' : 'quiet'}" href="#/coffee/new">הוספת קפה</a></section>`}
     ${list.length ? html`<div class="picker" role="radiogroup" aria-label="בחירת קפה">${list.map((c) => html`<button role="radio" aria-checked="${c === coffee}" class="bean ${c === coffee ? 'on' : ''}" data-act="pick" data-id="${c.id}"><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small>${badge(fresh(c))}</button>`)}<a class="bean add" href="#/coffee/new">+ קפה חדש</a></div>` : ''}
-    ${s && html`${stepper({ name: 'dose', label: 'כמות קפה', value: `${num1(S.settings.dose)} ג׳`, hint: S.settings.dose > 30 ? 'הרבה למשפך בגודל 02' : S.settings.dose < 12 ? 'מעט למשפך בגודל 02' : null })}
-      ${['first', 'locked', 'hold'].includes(s.mode) ? '' : adviceView(s, g)}
+    ${s && html`${stepper({ name: 'dose', label: 'כמות קפה', value: `${num1(dose)} ג׳`, typed: true, hint: usual != null ? `בדרך כלל ${num1(usual)} ג׳` : dose > 30 ? 'הרבה למשפך בגודל 02' : dose < 12 ? 'מעט למשפך בגודל 02' : null })}
+      ${usual != null && html`<button class="link" data-act="usual-dose" data-dose="${usual}">חזרה ל־${num1(usual)} ג׳</button>`}
+      ${below ? '' : adviceView(s, g)}
       <section class="card">${recipeView(draft.core, target, g)}
         ${edited && html`<p class="note warn">המתכון שונה ידנית. אם משתנה יותר מדבר אחד, יהיה קשה לדעת מה השפיע.</p>`}
         ${draft.editing ? html`<div class="edit">${grindStepper(g, draft.core, 'טחינה')}${coreEditor(draft.core, ['dose'])}<button class="btn quiet" data-act="reset-core">חזרה להמלצה</button></div>` : html`<button class="btn quiet" data-act="edit-core">שינוי ידני</button>`}
       </section>
-      ${['first', 'locked', 'hold'].includes(s.mode) ? adviceView(s, g) : ''}
+      ${below ? adviceView(s, g) : ''}
       <button class="link" data-act="skip-timer">כבר חלטתי, לדירוג בלי טיימר</button>`}
   </main>${s && html`<div class="cta"><button class="btn big" data-act="start">התחלת חליטה</button></div>`}${tabs('brew')}`;
 }
@@ -315,16 +328,18 @@ function tasteScreen(id, cool) {
     draft = { screen: 'taste', key, id, cool, taste: { ...emptyTaste(), ...(src || {}) }, core: { ...b.actual }, time: measuredTime(b), tags: [...(b.tasting?.tags || [])], notes: b.tasting?.notes || '', more: false };
     delete draft.taste.cool;
   }
-  const g = grinderOf(b.grinderId), c = coffeeById(b.coffeeId);
+  const g = grinderOf(b.grinderId), c = coffeeById(b.coffeeId), first = !cool && !b.tasting;
   // A time that cannot be real is not counted: say so here, with the real one a tap away.
   const odd = cool ? null : b.ignoredTime ?? (measuredTime(b) == null ? b.actualTime : null);
   const timeStepper = stepper({ name: 'time', label: 'זמן בפועל', value: draft.time == null ? 'לא נמדד' : mmss(draft.time), hint: `יעד ${mmss(b.target.min)}–${mmss(b.target.max)}`, typed: true });
   const chip = (k) => html`<button class="chip ${draft.tags.includes(k) ? 'on' : ''}" aria-pressed="${draft.tags.includes(k)}" data-act="tag" data-tag="${k}">${say.TAGS[k]}</button>`;
   return html`${header(cool ? 'דירוג אחרי שהתקרר' : 'איך הקפה?', { back: b.tasting ? `#/brew/${id}` : '#/' })}<main class="taste">
     <p class="sub">${c?.name}${cool ? ' · הדירוג ישוקלל עם הקודם' : ''}</p>
+    ${first && S.brews.filter(isRated).length < 10 && html`<details><summary>מה זה כל מדד?</summary>${ATTRS.map((k) => html`<p><b>${say.ATTR_LABEL[k]}:</b> ${say.ATTR_HELP[k]}</p>`)}</details>`}
     ${!cool && g && html`<div class="used">${grindStepper(g, draft.core, 'הטחינה שהשתמשתי בה', Math.abs((b.planned?.grind ?? draft.core.grind) - draft.core.grind) > 1e-6 ? `ההמלצה הייתה ${formatGrind(g, b.planned.grind)}` : unitWord(g))}</div>`}
     ${odd != null && html`<div class="used"><p class="note warn">${text(`נמדדו ${mmss(odd)}, ${odd > b.target.max ? 'הרבה מעבר ליעד' : 'לפני המזיגה האחרונה'}. הזמן הזה לא נספר. אפשר לגעת במספר ולהקליד את הזמן האמיתי.`)}</p>${timeStepper}</div>`}
     ${tasteSliders(draft.taste)}
+    ${first && !b.skipped && html`<button class="link" data-act="skip-rating">משהו השתבש, בלי דירוג</button>`}
     ${!cool && html`<h3>מה מרגישים?</h3><div class="chips">${Object.keys(say.TAGS).filter((k) => !say.DEFECT_TAGS.includes(k)).map(chip)}</div><div class="chips defects">${say.DEFECT_TAGS.map(chip)}</div>
     <details ${draft.more ? html`open` : ''} data-more><summary>עוד דברים שהיו שונים מהמתכון</summary>
       ${odd == null && timeStepper}${coreEditor(draft.core)}</details>
@@ -338,7 +353,7 @@ async function saveTaste() {
   const values = Object.fromEntries([...ATTRS, 'score'].map((k) => [k, draft.taste[k]]));
   let next;
   if (draft.cool) next = { ...b, tasting: { ...b.tasting, cool: values } };
-  else next = { ...b, actual: { ...draft.core }, actualTime: draft.time, ignoredTime: draft.time == null ? b.ignoredTime : undefined, target: targetFix(b, draft.core, coffee), tasting: { ...values, tags: draft.tags, notes: draft.notes.trim(), answers: {}, cool: b.tasting?.cool, ratedAt: b.tasting?.ratedAt ?? Date.now() } };
+  else next = { ...b, skipped: undefined, actual: { ...draft.core }, actualTime: draft.time, ignoredTime: draft.time == null ? b.ignoredTime : undefined, target: targetFix(b, draft.core, coffee), tasting: { ...values, tags: draft.tags, notes: draft.notes.trim(), answers: {}, cool: b.tasting?.cool, ratedAt: b.tasting?.ratedAt ?? Date.now() } };
   const q = isPerfect(next.tasting) ? null : diagnoseBrew(next, coffee.roast).question;
   if (q && !(draft.cool && next.tasting.answers?.[q])) {
     const Q = say.QUESTION_TEXT[q];
@@ -372,7 +387,7 @@ function brewDetail(id) {
     ${b.tasting ? html`<section class="card"><div class="score"><strong>${ltr(num1(b.tasting.score))}</strong><span>${d.title}</span></div>${bars(b.tasting)}
       ${b.tasting.cool && html`<h3>אחרי שהתקרר: ${ltr(num1(b.tasting.cool.score))}</h3>${bars(b.tasting.cool)}`}
       ${b.tasting.tags?.length ? html`<p class="evidence">${b.tasting.tags.map((t) => html`<span>${Object.hasOwn(say.TAGS, t) ? say.TAGS[t] : t}</span>`)}</p>` : ''}${b.tasting.notes && html`<p>${b.tasting.notes}</p>`}
-      ${!b.tasting.cool && html`<a class="btn quiet" href="#/cool/${id}">דירוג שני אחרי שהתקרר</a>`}</section>` : html`<a class="btn big" href="#/taste/${id}">דירוג</a>`}
+      ${!b.tasting.cool && html`<a class="btn quiet" href="#/cool/${id}">דירוג שני אחרי שהתקרר</a>`}</section>` : html`${b.skipped && html`<p>החליטה הזו לא נספרה.</p>`}<a class="btn big" href="#/taste/${id}">דירוג</a>`}
     ${s && !locked && g && html`<h3 class="next">בחליטה הבאה</h3>${adviceView(s, grinderOf(S.settings.grinderId) || g)}`}
     <section class="card">${g ? recipeView(b.actual, b.target, g) : html`<p>המטחנה של החליטה הזו כבר לא קיימת.</p>`}
       <p class="sub">זמן בפועל: ${measuredTime(b) == null ? 'לא נמדד' : ltr(mmss(b.actualTime))} · ${filterOf(b.filterId).name}</p></section>
@@ -389,7 +404,7 @@ function historyScreen(coffeeId) {
   return html`${header('היסטוריה', { gear: true })}<main>
     ${withBrews.length > 1 ? html`<label class="field"><span>קפה</span><select data-change="history"><option value="">הכול</option>${withBrews.map((c) => html`<option value="${c.id}" ${c.id === coffeeId ? html`selected` : ''}>${c.name}</option>`)}</select></label>` : ''}
     ${!list.length ? html`<section class="empty"><h2>עוד אין חליטות</h2><p>אחרי החליטה הראשונה היא תופיע כאן.</p></section>` : ''}
-    ${list.map((c) => html`<section class="group"><h2 dir="auto">${c.name}</h2>${brewsOf(c.id).map((b) => { const g = grinderOf(b.grinderId); return html`<a class="row" href="#/brew/${b.id}"><span class="rscore">${b.tasting ? ltr(num1(effectiveTaste(b.tasting).score)) : '–'}</span><span><b>${b.tasting ? say.detectedText(diagnoseBrew(b, c.roast)).title : 'לא דורג'}</b><small>${dateText(b.createdAt)} · טחינה ${g ? ltr(formatGrind(g, b.actual.grind)) : '–'} · ${ltr(`${b.actual.temp}°`)}${measuredTime(b) != null ? html` · ${ltr(mmss(b.actualTime))}` : ''}</small></span>${c.locked?.brewId === b.id ? html`<em class="star">המתכון שלי</em>` : ''}</a>`; })}
+    ${list.map((c) => html`<section class="group"><h2 dir="auto">${c.name}</h2>${brewsOf(c.id).map((b) => { const g = grinderOf(b.grinderId); return html`<a class="row" href="#/brew/${b.id}"><span class="rscore">${b.tasting ? ltr(num1(effectiveTaste(b.tasting).score)) : '–'}</span><span><b>${b.tasting ? say.detectedText(diagnoseBrew(b, c.roast)).title : b.skipped ? 'לא נספרה' : 'לא דורג'}</b><small>${dateText(b.createdAt)} · טחינה ${g ? ltr(formatGrind(g, b.actual.grind)) : '–'} · ${ltr(`${b.actual.temp}°`)}${measuredTime(b) != null ? html` · ${ltr(mmss(b.actualTime))}` : ''}</small></span>${c.locked?.brewId === b.id ? html`<em class="star">המתכון שלי</em>` : ''}</a>`; })}
       <button class="btn quiet" data-act="copy" data-id="${c.id}">העתקת סיכום ל־Claude</button></section>`)}
   </main>${tabs('history')}`;
 }
@@ -400,7 +415,7 @@ function settingsScreen() {
   const opt = (x) => html`<option value="${x.id}" ${x.id === st.grinderId ? html`selected` : ''}>${x.name}</option>`;
   const custom = g && st.customGrinders.some((x) => x.id === g.id);
   const active = S.coffees.filter((c) => !c.archived), archived = S.coffees.filter((c) => c.archived);
-  const row = (c) => html`<a class="row" href="#/coffee/${c.id}"><span><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small></span>${badge(fresh(c))}</a>`;
+  const row = (c) => html`<a class="row" href="#/coffee/${c.id}"><span><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small></span>${c.archived ? '' : badge(fresh(c))}</a>`;
   return html`${header('הגדרות', { back: '#/' })}<main>
   <section class="group"><h2>מטחנה</h2>
     <label class="field"><span>הדגם שלי</span><select data-change="grinder"><option value="" ${g ? '' : html`selected`} disabled>בחירה מהרשימה</option>
@@ -440,17 +455,67 @@ function grinderScreen(id) {
 }
 
 function coffeeScreen(id) {
-  const c = id === 'new' ? { roast: 'light' } : coffeeById(id);
+  const isNew = id === 'new', kept = isNew && keptForm();
+  const c = isNew ? { roast: 'light', ...kept?.values } : coffeeById(id);
   if (!c) { leaveTo('#/settings'); return html``; }
   const max = isoDay(new Date());
   const inp = (name, label, list) => html`<label class="field"><span>${label}</span><input name="${name}" value="${c[name] ?? ''}" maxlength="80" ${name === 'name' ? html`required` : ''} ${list ? html`list="${name}-l"` : ''}>${list && html`<datalist id="${name}-l">${list.map((x) => html`<option value="${x}">`)}</datalist>`}</label>`;
-  return html`${header(id === 'new' ? 'קפה חדש' : 'עריכת קפה', { back: id === 'new' ? '#/' : '#/settings' })}<main><form data-form="coffee" data-id="${id}">
-    ${inp('name', 'שם')}${inp('roaster', 'בית קלייה')}${inp('origin', 'מקור')}${inp('process', 'עיבוד', ['שטוף', 'טבעי', 'האני', 'אנאירובי'])}
+  return html`${header(id === 'new' ? 'קפה חדש' : 'עריכת קפה', { back: id === 'new' ? '#/' : '#/settings' })}<main><form data-form="coffee" data-id="${id}" ${kept?.roastSet ? html`data-roast-set` : ''}>
+    ${isNew && html`<button type="button" class="link" data-act="bag">מילוי מצילום של השקית</button><p class="note" id="bag-result" role="status" hidden></p>`}
+    ${inp('name', 'שם', isNew && S.coffees.length ? [...new Set(S.coffees.map((x) => x.name))] : null)}${inp('roaster', 'בית קלייה')}${inp('origin', 'מקור')}${inp('process', 'עיבוד', ['שטוף', 'טבעי', 'האני', 'אנאירובי'])}
     <fieldset class="seg"><legend>דרגת קלייה</legend>${Object.entries(ROASTS).map(([k, r]) => html`<label><input type="radio" name="roast" value="${k}" ${c.roast === k ? html`checked` : ''}><span>${r.label}</span></label>`)}</fieldset>
     <label class="field"><span>תאריך קלייה</span><input name="roastDate" type="date" max="${max}" value="${c.roastDate ?? ''}"></label>
     <label class="field"><span>הערות</span><textarea name="notes" rows="3" maxlength="500">${c.notes ?? ''}</textarea></label>
     <button class="btn big">שמירה</button></form>
     ${id !== 'new' ? html`<div class="stack">${brewsOf(id).length ? html`<a class="btn quiet" href="#/history/${id}">החליטות של הקפה הזה</a>` : ''}<button class="btn quiet" data-act="archive" data-id="${id}">${c.archived ? 'החזרה מהארכיון' : 'נגמר, להעביר לארכיון'}</button><button class="btn danger" data-act="del-coffee" data-id="${id}">מחיקת הקפה</button></div>` : ''}</main>`;
+}
+
+// The answer comes from the Claude app, and iOS may close this one meanwhile: the unsaved form waits for a day.
+const NEW_COFFEE = '#/coffee/new', FORM = 'coffee|new';
+let formTimer;
+function keptForm() { const d = S.drafts[FORM]; return d && Date.now() - d.at < 864e5 ? d : null; }
+function keepForm() {
+  clearTimeout(formTimer);
+  const f = location.hash === NEW_COFFEE && $('form[data-form=coffee]');
+  if (!f) return;
+  const values = Object.fromEntries(new FormData(f)), roastSet = 'roastSet' in f.dataset;
+  if (!roastSet && !Object.entries(values).some(([k, v]) => k !== 'roast' && v.trim())) { forgetForm(); return; } // nothing typed
+  S.drafts[FORM] = { values, roastSet, at: Date.now() };
+  store.save({ drafts: { [FORM]: S.drafts[FORM] } }).catch(() => {});
+}
+function forgetForm() { clearTimeout(formTimer); if (S.drafts[FORM]) { delete S.drafts[FORM]; store.save({ drafts: { [FORM]: null } }).catch(() => {}); } }
+
+async function bagSheet() {
+  const tell = (d, msg) => { $('p', d).textContent = msg; };
+  const paste = async (d) => {
+    const box = $('.field', d), byHand = !box.hidden && $('textarea', d).value.trim();
+    const t = byHand || await device.pasteText(), found = t && parseBag(t);
+    if (found) return found;
+    box.hidden = false;
+    tell(d, t ? 'לא זוהו פרטים בטקסט שהודבק.' : 'אפשר להדביק את התשובה כאן וללחוץ שוב על הכפתור.');
+    return undefined;
+  };
+  const found = await sheet({
+    title: 'מילוי מצילום של השקית', body: 'להדביק ב־Claude יחד עם צילום השקית, להעתיק את התשובה ולחזור לכאן.',
+    extra: html`<div class="field" hidden><textarea rows="4" dir="auto" aria-label="התשובה של Claude"></textarea></div>`,
+    buttons: [
+      { label: 'העתקת הבקשה', run: async (d) => { keepForm(); tell(d, (await device.copyText(BAG_PROMPT)) ? 'הבקשה הועתקה. להדביק ב־Claude יחד עם צילום השקית, להעתיק את התשובה ולחזור לכאן.' : 'ההעתקה נכשלה.'); } },
+      { label: 'הדבקת התשובה', run: paste },
+    ],
+  });
+  if (found) fillCoffee(found);
+}
+/** Only empty fields. The roast level always has a value, so it counts as empty until someone chose it. */
+function fillCoffee(found) {
+  const f = $('form[data-form=coffee]'), out = $('#bag-result');
+  if (!f) return;
+  for (const [k, v] of Object.entries(found)) {
+    if (k === 'roast') { if (!('roastSet' in f.dataset)) { f.elements.roast.value = v; f.dataset.roastSet = ''; } } else if (!f.elements[k].value.trim()) f.elements[k].value = v;
+  }
+  const noDate = !f.elements.roastDate.value, noRoast = !('roastSet' in f.dataset);
+  out.textContent = ['כדאי לבדוק את הפרטים לפני השמירה.', noDate && 'לא נמצא תאריך קלייה.', noRoast && 'לא נמצאה דרגת קלייה, והסימון הוא ברירת המחדל.'].filter(Boolean).join(' ');
+  out.hidden = false;
+  keepForm();
 }
 
 // ---------- routing ----------
@@ -462,6 +527,7 @@ function route({ keepScroll = false, quick = false } = {}) {
   if (S.active && name !== 'timer') { location.replace('#/timer'); return; }
   if (ticker) stopTicker();
   const y = window.scrollY, same = lastRoute === location.hash;
+  if (lastRoute === NEW_COFFEE && !same) forgetForm();
   document.body.dataset.screen = name || 'home';
   const focused = same && focusKey(document.activeElement);
   app.innerHTML = SCREENS[name](id);
@@ -486,17 +552,23 @@ const actions = {
   pick: async (el) => { await saveSettings({ coffeeId: el.dataset.id }); refresh(); },
   step: async (el) => {
     const { name, dir } = el.dataset, d = +dir;
-    if (draft?.screen === 'brew' && name === 'dose') { await saveSettings({ dose: Math.min(LIMITS.dose[1], Math.max(LIMITS.dose[0], S.settings.dose + d * 0.5)) }); }
+    if (draft?.screen === 'brew' && name === 'dose') await setDose(S.settings.dose + d * 0.5);
     else if (name === 'time') draft.time = stepTime(brewById(draft.id), d);
     else stepCore(draft.core, grinderOf(draft.screen === 'taste' ? brewById(draft.id).grinderId : S.settings.grinderId), name, d);
     if (draft?.screen === 'brew' && name !== 'dose') draft.touched = true;
     keepTaste(); refresh(true);
   },
-  type: async (el) => { if (el.dataset.name === 'time') { typeTime(brewById(draft.id)); return; } const g = grinderOf(draft.screen === 'taste' ? brewById(draft.id).grinderId : S.settings.grinderId), v = await typeGrind(g, draft.core.grind); if (v != null) { draft.core.grind = v; draft.touched = true; keepTaste(); refresh(); } },
+  'usual-dose': async (el) => { await setDose(+el.dataset.dose); refresh(); },
+  type: async (el) => {
+    if (el.dataset.name === 'time') { typeTime(brewById(draft.id)); return; }
+    if (el.dataset.name === 'dose') { await typeDose(); return; }
+    const g = grinderOf(draft.screen === 'taste' ? brewById(draft.id).grinderId : S.settings.grinderId), v = await typeGrind(g, draft.core.grind);
+    if (v != null) { draft.core.grind = v; draft.touched = true; keepTaste(); refresh(); }
+  },
   'edit-core': () => { draft.editing = true; refresh(); },
   'reset-core': () => { draft = null; refresh(); },
-  explore: async () => { const c = coffeeById(S.draftCoffee.id); await persist({ coffees: [{ ...c, exploring: true }] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
-  unexplore: async () => { await persist({ coffees: [{ ...coffeeById(S.draftCoffee.id), exploring: false }] }); draft = null; refresh(); },
+  explore: async (el) => { const c = coffeeById(S.draftCoffee.id); await persist({ coffees: [startExploring(c, +el.dataset.since || null)] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
+  unexplore: async () => { await persist({ coffees: [stopExploring(coffeeById(S.draftCoffee.id), Date.now())] }); draft = null; refresh(); },
   start: async () => { device.unlockAudio(); const brew = newBrew(); await persist({ kv: { active: { brew, startedAt: Date.now() + 3000 } } }); go('#/timer'); },
   'skip-timer': async () => { const brew = newBrew(); await persist({ brews: [brew] }); go(`#/taste/${brew.id}`); },
   'cancel-brew': async () => { if (!(await sheet({ title: 'לבטל את החליטה?', buttons: [{ label: 'ביטול החליטה', value: true, style: 'danger' }, { label: 'להמשיך לחלוט', style: 'quiet' }] }))) return; stopTicker(); await persist({ kv: { active: null } }); leaveTo('#/'); },
@@ -513,7 +585,15 @@ const actions = {
   // If another window already switched to the new version, opening it again is all that is left.
   update: () => { updating = true; if (S.update.state === 'installed') S.update.postMessage('skipWaiting'); else location.reload(); },
   'save-taste': saveTaste,
-  lock: async (el) => { const b = brewById(el.dataset.id), c = coffeeById(b.coffeeId); await persist({ coffees: [{ ...c, locked: lockFrom(b, true), exploring: false }] }); draft = null; refresh(); toast('נשמר כמתכון שלי'); },
+  // Not rated means not used by any suggestion; the mark only stops the reminder and says so in the history.
+  'skip-rating': async () => {
+    const { id, key } = draft;
+    clearTimeout(tasteTimer); unsaved = null;
+    await persist({ brews: [{ ...brewById(id), skipped: true }], drafts: { [key]: null } });
+    draft = null; leaveTo('#/'); toast('החליטה לא נספרה');
+  },
+  bag: bagSheet,
+  lock: async (el) => { const b = brewById(el.dataset.id), c = coffeeById(b.coffeeId); await persist({ coffees: [lockByHand(c, b, Date.now())] }); draft = null; refresh(); toast('נשמר כמתכון שלי'); },
   copy: async (el) => {
     const c = coffeeById(el.dataset.id);
     const t = buildSummary({ coffee: c, brews: brewsOf(c.id), grinder: grinderOf(S.settings.grinderId), filter: filterOf(S.settings.filterId), suggestion: suggestionFor(c), ageDays: ageInDays(c.roastDate), getGrinder: grinderOf, getFilter: filterOf });
@@ -556,33 +636,47 @@ const changes = {
   flow: async (v) => { await saveSettings({ filterFlow: { ...S.settings.filterFlow, [S.settings.filterId]: v } }); draft = null; refresh(); },
 };
 app.addEventListener('change', async (e) => {
+  if (e.target.name === 'roast') e.target.form.dataset.roastSet = '';
   const k = e.target.dataset?.change;
   if (k) { await changes[k](e.target.value); return; }
   if (e.target.id === 'file' && e.target.files[0]) {
     try {
       const data = parseBackup(await e.target.files[0].text());
       const ok = await sheet({ title: 'לשחזר מהגיבוי?', body: `בקובץ יש ${say.count(data.coffees.length, 'סוג קפה אחד', 'סוגי קפה')} ו${say.count(data.brews.length, 'חליטה אחת', 'חליטות').replace(/^\d/, '־$&')}. הם יחליפו את כל מה ששמור עכשיו באפליקציה.`, buttons: [{ label: 'שחזור והחלפה', value: true }, { label: 'ביטול', style: 'quiet' }] });
-      if (ok) { const settings = { ...DEFAULTS, ...data.settings }; writes += 1; await store.replaceAll({ ...data, settings }); Object.assign(S, { coffees: data.coffees, brews: data.brews, settings, active: null, drafts: {} }); draft = null; toast('הגיבוי שוחזר'); }
+      if (ok) { const settings = { ...DEFAULTS, ...data.settings, lastBackup: Math.min(data.exportedAt || Date.now(), Date.now()) }; writes += 1; await store.replaceAll({ ...data, settings }); Object.assign(S, { coffees: data.coffees, brews: data.brews, settings, active: null, drafts: {} }); draft = null; toast('הגיבוי שוחזר'); }
     } catch (err) { toast(/[א-ת]/.test(err.message) ? err.message : 'השחזור נכשל. הנתונים שהיו באפליקציה לא השתנו.'); }
     refresh();
   }
 });
-app.addEventListener('input', (e) => { if (e.target.dataset?.input === 'notes') { draft.notes = e.target.value; keepTaste(); } });
+app.addEventListener('input', (e) => { if (e.target.form?.dataset.form === 'coffee') { clearTimeout(formTimer); formTimer = setTimeout(keepForm, 400); } if (e.target.dataset?.input === 'notes') { draft.notes = e.target.value; keepTaste(); } });
 app.addEventListener('toggle', (e) => { if (e.target.dataset && 'more' in e.target.dataset && draft) draft.more = e.target.open; }, true);
 
 const forms = {
   coffee: async (f, id) => {
-    const old = id === 'new' ? { id: uid(), createdAt: Date.now(), archived: false, locked: null, exploring: false } : coffeeById(id);
+    const isNew = id === 'new', old = isNew ? { id: uid(), createdAt: Date.now(), archived: false, locked: null, exploring: false } : coffeeById(id);
     const v = Object.fromEntries([...new FormData(f)].map(([k, x]) => [k, x.trim()]));
     if (!v.name) { toast('חסר שם לקפה'); return; }
     if (v.roastDate && ageInDays(v.roastDate) < 0) { toast('תאריך הקלייה עוד לא הגיע'); return; }
+    if (isNew) {
+      const known = sameCoffee(v, S.coffees).sort((a, b) => (brewsOf(b.id)[0]?.createdAt ?? b.createdAt) - (brewsOf(a.id)[0]?.createdAt ?? a.createdAt))[0];
+      const answer = known && await sheet({ title: 'הקפה הזה כבר שמור', body: html`${coffeeSub(known)}. זו שקית חדשה שלו, או קפה אחר?`, buttons: [{ label: 'שקית חדשה', value: 'bag' }, { label: 'קפה אחר', value: 'other', style: 'quiet' }] });
+      if (known && !answer) return; // closed without answering: stay on the form
+      if (answer === 'bag') {
+        // The roast level stays: the form starts with a default one.
+        await persist({ coffees: [{ ...newBag(known, Date.now()), ...bagDetails(known, v) }] });
+        await saveSettings({ coffeeId: known.id });
+        draft = null; leaveTo('#/'); toast('שקית חדשה נשמרה. המתכון וההיסטוריה נשארו.');
+        return;
+      }
+    }
     // Only what was edited here, so a form that stayed open does not undo a change made in another window.
-    if (id !== 'new') for (const el of f.elements) if (el.name in v && (el.type === 'radio' ? el.checked && el.defaultChecked : el.value === el.defaultValue)) delete v[el.name];
+    if (!isNew) for (const el of f.elements) if (el.name in v && (el.type === 'radio' ? el.checked && el.defaultChecked : el.value === el.defaultValue)) delete v[el.name];
     const brews = 'roastDate' in v ? correctedAges(brewsOf(old.id), old.roastDate, v.roastDate) : [];
     const lockedBrew = brews.find((b) => b.id === old.locked?.brewId);
-    await persist({ coffees: [{ ...old, ...v, ...(lockedBrew && { locked: { ...old.locked, ageDays: lockedBrew.ageDays } }) }], brews });
-    if (id === 'new') await saveSettings({ coffeeId: old.id });
-    draft = null; leaveTo(id === 'new' ? '#/' : '#/settings');
+    const bag = !isNew && isNextBag(brewsOf(old.id), v.roastDate);
+    await persist({ coffees: [{ ...(bag ? stopExploring(old, Date.now()) : old), ...v, ...(lockedBrew && { locked: { ...old.locked, ageDays: lockedBrew.ageDays } }) }], brews });
+    if (isNew) await saveSettings({ coffeeId: old.id });
+    draft = null; leaveTo(isNew ? '#/' : '#/settings');
   },
   thresholds: async (f) => {
     const t = Object.fromEntries([...new FormData(f)].map(([k, x]) => [k, Number(x)]));
@@ -615,8 +709,12 @@ window.addEventListener('hashchange', () => { document.querySelector('dialog[ope
 // A new day or a return from the background: refresh ages, never while typing or timing.
 // Any touch on the timer turns the sound back on after iOS restarted the app.
 app.addEventListener('pointerdown', () => { if (ticker && !device.audioReady()) device.unlockAudio(); });
+// A write that starts while Safari is leaving the page can lock the data for the next page. Then what was saved while typing has to do.
+let leaving = false;
+window.addEventListener('pagehide', () => { leaving = true; });
+window.addEventListener('pageshow', () => { leaving = false; });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') { writeDraft(); return; }
+  if (document.visibilityState !== 'visible') { if (!leaving) { writeDraft(); keepForm(); } return; }
   sync();
   navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
 });

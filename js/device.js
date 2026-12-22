@@ -58,11 +58,17 @@ export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
   const a = document.createElement('textarea');
   a.value = text; a.style.cssText = 'position:fixed;top:0;opacity:0';
-  document.body.append(a); a.select(); a.setSelectionRange(0, text.length);
+  // Nothing behind an open sheet can be selected.
+  (document.querySelector('dialog[open]') || document.body).append(a); a.select(); a.setSelectionRange(0, text.length);
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { /* unsupported */ }
   a.remove();
   return ok;
+}
+
+/** What was copied last, or '' when it is empty or iOS did not allow reading it. Call it directly from a tap. */
+export async function pasteText() {
+  try { return await navigator.clipboard.readText(); } catch { return ''; }
 }
 
 export async function shareFile(name, text) {

@@ -15,7 +15,12 @@ A Hebrew (RTL) iPhone web app for V60 coffee. It gives a recipe, guides the brew
 2. Tap **Share**, then **Add to Home Screen**, then **Add**.
 3. From then on open it only from the icon. The icon and Safari keep separate data.
 
-Deleting the icon can delete the data, so export a backup now and then (gear → גיבוי). Keeping the screen awake in an installed app needs iOS 18.4 or later.
+Deleting the icon can delete the data, so export a backup now and then (gear → גיבוי, or the reminder on the first screen). Keeping the screen awake in an installed app needs iOS 18.4 or later.
+
+## New coffee
+
+- Typing the name of a saved coffee asks whether it is a new bag. A new bag keeps the recipe and the history and starts counting cups again.
+- "מילוי מצילום של השקית" copies a request to paste into Claude with a photo of the bag, and fills the empty fields from the copied answer. The app itself sends nothing, and nothing is saved until you tap שמירה.
 
 ## Release a change
 
@@ -40,6 +45,9 @@ Push to `main`. The app shows "יש גרסה חדשה" the next time it is opene
 - A recipe that was already brewed is never suggested again as a new change.
 - A finish time before the last pour, or more than about twice the target, means "finish" was pressed by mistake or forgotten. It is not used; the rating screen says so and takes the real time. A clogged brew still counts as slow.
 - A score of 8 or more with everything "just right" is saved as "המתכון שלי" with the exact pour times that were brewed, and suggestions stop until you ask.
+- If the last two cups of "המתכון שלי" both score at least 1.5 below the saved score with the same flaw, the first screen says so and offers a change. It then looks only at the cups since the decline.
+- "משהו השתבש, בלי דירוג" on the rating screen keeps a spoiled brew in the history without using it.
+- If the last two recipes saved for other coffees were both stronger, or both weaker, than the usual ratio, a new coffee starts one step that way.
 
 | Diagnosis | First change |
 |---|---|

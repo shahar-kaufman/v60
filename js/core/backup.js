@@ -33,9 +33,15 @@ function cleanText(o, keys) {
   for (const k of keys) if (o[k] != null) out[k] = typeof o[k] === 'string' ? o[k].slice(0, MAX_TEXT) : '';
   return out;
 }
-const cleanCoffee = (c) => cleanText(c, ['name', 'roaster', 'origin', 'process', 'notes', 'roastDate']);
+function cleanCoffee(c) {
+  const out = cleanText(c, ['name', 'roaster', 'origin', 'process', 'notes', 'roastDate']);
+  if (c.since != null && !num(c.since, 0, 1e14)) delete out.since;
+  return out;
+}
 function cleanBrew(b0) {
-  const { ignoredTime, ...rest } = b0, b = ignoredTime == null || num(ignoredTime, 0, 7200) ? b0 : rest;
+  const b = { ...b0 };
+  if (b.ignoredTime != null && !num(b.ignoredTime, 0, 7200)) delete b.ignoredTime;
+  if (b.skipped != null && typeof b.skipped !== 'boolean') delete b.skipped;
   if (!b.tasting) return b;
   const t = cleanText(b.tasting, ['notes']);
   if (t.cool) t.cool = Object.fromEntries([...ATTRS, 'score'].map((k) => [k, t.cool[k]]));
@@ -76,5 +82,5 @@ export function parseBackup(text) {
   const ids = new Set(d.coffees.map((c) => c.id));
   if (ids.size !== d.coffees.length || new Set(d.brews.map((b) => b.id)).size !== d.brews.length) throw new Error('הקובץ פגום, ולכן לא שוחזר ממנו כלום.');
   if (!d.brews.every((b) => ids.has(b.coffeeId))) throw new Error('בקובץ יש חליטות בלי קפה מתאים, ולכן לא שוחזר ממנו כלום.');
-  return { coffees: d.coffees.map(cleanCoffee), brews: d.brews.map(cleanBrew), settings: cleanSettings(d.settings) };
+  return { coffees: d.coffees.map(cleanCoffee), brews: d.brews.map(cleanBrew), settings: cleanSettings(d.settings), exportedAt: Date.parse(d.exportedAt) || null };
 }

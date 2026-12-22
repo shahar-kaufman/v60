@@ -40,18 +40,21 @@ export function shield(parent = document.body) {
   parent.append(el);
 }
 
-/** Bottom sheet with large buttons. Resolves to the chosen value, or undefined when dismissed. */
-export function sheet({ title, body = '', buttons }) {
+/**
+ * Bottom sheet with large buttons. Resolves to the chosen value, or undefined when dismissed.
+ * A button with `run(dialog)` keeps the sheet open until it returns something. Messages to the user go in the body.
+ */
+export function sheet({ title, body = '', extra = '', buttons }) {
   // With a destructive button on the sheet, the keyboard starts on the harmless one.
   const careful = buttons.some((b) => b.style === 'danger');
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'sheet';
-    d.innerHTML = html`<h2>${title}</h2>${body && html`<p>${body}</p>`}<div class="stack">${buttons.map((b, i) => html`<button class="btn ${b.style || ''}" data-i="${i}" ${careful && b.style === 'quiet' ? html`autofocus` : ''}>${b.label}</button>`)}</div>`;
+    d.innerHTML = html`<h2>${title}</h2>${body && html`<p ${buttons.some((b) => b.run) && html`role="status"`}>${body}</p>`}<div class="stack">${extra}${buttons.map((b, i) => html`<button class="btn ${b.style || ''}" data-i="${i}" ${careful && b.style === 'quiet' ? html`autofocus` : ''}>${b.label}</button>`)}</div>`;
     let result;
-    d.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (b) { result = buttons[b.dataset.i].value; d.close(); } else if (e.target === d) d.close();
+    d.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'), { run, value } = buttons[b?.dataset.i] || {};
+      if (run) { result = await run(d); if (result !== undefined) d.close(); } else if (b) { result = value; d.close(); } else if (e.target === d) d.close();
     });
     d.addEventListener('close', () => { d.remove(); shield(); resolve(result); });
     document.body.append(d);

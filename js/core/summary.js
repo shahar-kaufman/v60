@@ -35,7 +35,7 @@ export function buildSummary({ coffee, brews, grinder, filter, suggestion, ageDa
       for (const [q, a] of Object.entries(b.tasting.answers || {})) if (QUESTION_TEXT[q]?.a[a]) L.push(`- ${QUESTION_TEXT[q].q} ${QUESTION_TEXT[q].a[a]}`);
       if (b.tasting.notes) L.push(`- הערות: ${b.tasting.notes}`);
       L.push(`- אבחון האפליקציה: ${detectedText(diagnoseBrew(b, coffee.roast)).title}`);
-    } else L.push('- לא דורג');
+    } else L.push(b.skipped ? '- לא נספרה, משהו השתבש' : '- לא דורג');
   });
   L.push('', '## מה האפליקציה מציעה עכשיו');
   if (coffee.locked && !coffee.exploring) L.push('המתכון ננעל כ״המתכון שלי״ ואין הצעה לשינוי.');
