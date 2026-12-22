@@ -99,3 +99,10 @@ test('no loops: a change is never suggested twice, exactly one variable changes,
     assert.ok(lab.brews.length < 25, `seed ${seed} ends`);
   }
 });
+test('retest R4: a card never asks to set a value back and change it again to the same value', () => {
+  const lab = new Lab(); const a = lab.brew({ acidity: 6, sweetness: -4, score: 7 }, { time: 'fast' });
+  const b = lab.brew({ acidity: 6, sweetness: -4, score: 5 }, { time: 'fast', actual: { temp: a.actual.temp - 3 } }), s = lab.next();
+  assert.equal(s.baseBrewId, a.id); assert.ok(s.returnTo.diffs.some((d) => d.variable === 'temp'));
+  if (s.change?.variable === 'grind' && s.change.to === b.actual.grind) assert.ok(!s.returnTo.diffs.some((d) => d.variable === 'grind'));
+  assert.equal(s.change.to, b.actual.grind, 'the case that was found');
+});

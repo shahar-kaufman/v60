@@ -46,11 +46,14 @@ function roastDate(v, now) {
 
 function readLines(text, now) {
   const out = {};
-  for (const line of text.split('\n')) {
-    const m = /^[\s>*•\-_`"#|]*(?:\d+[.)]\s*)?[*_`"]*([a-zא-ת][a-zא-ת _]*?)\s*[*_`"]*\s*[:：][*_`"]*(.*)$/i.exec(line);
+  for (const raw of text.split('\n')) {
+    // Only short pieces reach the patterns, so no pasted text can make them slow.
+    const line = raw.replace(/\s+/g, ' '), colon = line.search(/[:：]/);
+    if (colon < 0 || colon > MAX_LINE) continue;
+    const m = /^[\s>*•\-_`"#|]*(?:\d+[.)]\s*)?[*_`"]*([a-zא-ת][a-zא-ת _]*?)\s*[*_`"]*\s*[:：]$/i.exec(line.slice(0, colon + 1));
     const label = m?.[1].toLowerCase().replace(/[\s_]+/g, ' '), key = m && Object.hasOwn(FIELD, label) && FIELD[label];
     if (!key || out[key]) continue;
-    let v = m[2].trim().replace(/^[*_`"]+|[*_`"|,]+$/g, '').replace(/\s+/g, ' ').trim();
+    let v = line.slice(colon + 1, colon + 1000).trim().replace(/^[*_`"]+|[*_`"|,]+$/g, '').replace(/\s+/g, ' ').trim();
     if (EMPTY.test(v.replace(/^[([]|[)\]]$/g, ''))) continue;
     if (key === 'roast') v = Object.hasOwn(ROAST, v.toLowerCase()) ? ROAST[v.toLowerCase()] : null;
     else if (key === 'roastDate') v = roastDate(v, now);

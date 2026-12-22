@@ -126,7 +126,8 @@ test('bag: hostile, huge or unrelated text', () => {
   const long = read(`name: ${'א'.repeat(5000)}\nnotes: ${'ב '.repeat(5000)}`); assert.equal(long.name.length, 80); assert.ok(long.notes.length <= 500);
   assert.doesNotMatch(read('name: a\u0000\u202eb').name, /[\u0000\u202e]/);
   for (const t of ['', null, undefined, 'שלום, מה שלומך?', 'https://example.com/name', 'constructor: x\n__proto__: y\ntoString: z', '```\n```', BAG_PROMPT, `x${'`'.repeat(3)}\n`.repeat(5000)]) assert.equal(read(t), null, String(t).slice(0, 30));
-  const t = Date.now(); read('name '.repeat(4000)); read(`${' '.repeat(19000)}x`); read('*'.repeat(20000)); assert.ok(Date.now() - t < 500, 'no slow patterns');
+  const slow = ['name '.repeat(4000), `${' '.repeat(19000)}x`, '*'.repeat(20000), '_'.repeat(20000), `name${' '.repeat(19000)}`, `name${' '.repeat(9000)}:${' '.repeat(9000)}x`, `name: ${'*'.repeat(19000)}x`, `name: ${'* '.repeat(9000)}x`, `${'a_ '.repeat(6000)}:`, `${'name: x '.repeat(2500)}`];
+  for (const x of slow) { const t = process.cpuUsage().user; read(x); assert.ok(process.cpuUsage().user - t < 100000, `no slow patterns: ${x.slice(0, 12)}`); }
 });
 test('bag: the request asks for exactly what is read, and says nothing personal', () => {
   const asked = BAG_PROMPT.split('\n').filter((l) => /^[a-z ]+:$/.test(l)); assert.equal(asked.length, 7);

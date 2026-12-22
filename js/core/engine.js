@@ -475,8 +475,10 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
     if (diag.time === 'unknown') confidence -= 1;
     if (warnings.some((w) => w.code.startsWith('age'))) confidence -= 1;
     if (diag.question || o.why === 'experiment') confidence = 1;
+    // Not "set it back" for a value that stays as it was in the latest cup because of this very change.
+    const diffs = returnTo?.diffs.filter((d) => d.variable !== o.variable || Math.abs(d.from - core[key]) > 1e-6);
     return out('change', core, {
-      ...ctx, why: o.why, confidence: Math.min(3, Math.max(1, confidence)),
+      ...ctx, returnTo: diffs?.length ? { ...returnTo, diffs } : null, why: o.why, confidence: Math.min(3, Math.max(1, confidence)),
       change: { variable: o.variable, dir: Math.sign(core[key] - base.core[key]), from: base.core[key], to: core[key], kind: diag.kind }, ...extra,
     });
   };

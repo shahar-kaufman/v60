@@ -181,6 +181,20 @@ const scenarios = {
     await act(p, 'start').click(); await p.locator('#timer').waitFor(); await p.reload(); await p.locator('#sound').waitFor(); await w.shot('1-sound'); await act(p, 'sound').click(); await p.clock.resume(); await p.locator('#sound').waitFor({ state: 'hidden' });
     return w;
   },
+  async returning() { // found by the second QA pass: leaving the app and coming back, a brew deleted elsewhere
+    const w = await world('returning'), p = await w.open(); await setup(p, w.url);
+    const away = () => p.evaluate(async () => { let v = 'hidden'; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); const tell = () => document.dispatchEvent(new Event('visibilitychange')); tell(); await new Promise((r) => setTimeout(r, 200)); v = 'visible'; tell(); await new Promise((r) => setTimeout(r, 300)); delete document.visibilityState; });
+    assert.equal(await p.locator('.bean.on').getAttribute('aria-checked'), 'true');
+    // Freshness limits being typed, and a backup chosen in the file picker, are still there after coming back.
+    await p.goto(`${w.url}#/settings`); await p.getByText('סימון טריות').click(); const green = p.locator('form[data-form=thresholds] input').first(); await green.fill('9'); await green.blur(); await away(); assert.equal(await green.inputValue(), '9'); assert.ok(await green.isVisible());
+    const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'export').click()]), file = join(w.site, 'r.json'); await dl.saveAs(file); await p.waitForTimeout(600);
+    const [picker] = await Promise.all([p.waitForEvent('filechooser'), act(p, 'import').click()]); await away(); await picker.setFiles(file); await p.getByRole('button', { name: 'שחזור והחלפה' }).waitFor(); await p.keyboard.press('Escape');
+    // The brew being rated was deleted in another window: say so and leave the screen.
+    await p.goto(`${w.url}#/`); await act(p, 'skip-timer').click(); await slide(p, 'score', 6); const id = p.url().split('/').pop();
+    const q = await w.ctx.newPage(); await q.goto(`${w.url}#/brew/${id}`); await act(q, 'del-brew').click(); await q.locator('.shield').waitFor({ state: 'detached' }); await q.getByRole('button', { name: 'מחיקה', exact: true }).click(); await q.waitForURL(/#\/history/); await q.close();
+    await act(p, 'save-taste').click(); await p.getByText('החליטה הזו נמחקה').waitFor(); await p.locator('.dial').waitFor();
+    return w;
+  },
   async mistakes() { // found by the QA pass: double taps, two windows, failed restore, abandoned edits, forgotten finish
     const w = await world('mistakes'), p = await w.open(); await setup(p, w.url); const count = (n) => p.waitForFunction((k) => document.querySelectorAll('.row').length === k, n);
     const twice = async (loc) => { await loc.evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.locator('.shield').waitFor({ state: 'detached' }); const b = await loc.boundingBox(); for (let i = 0; i < 2; i++) { await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await p.waitForTimeout(150); } };

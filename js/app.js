@@ -65,13 +65,13 @@ async function load() {
   if (d.taste?.key) { d.drafts = { [d.taste.key]: d.taste, ...d.drafts }; store.save({ kv: { taste: null }, drafts: d.drafts }).catch(() => {}); }
   Object.assign(S, { coffees: d.coffees, brews: d.brews, settings: { ...DEFAULTS, ...d.settings }, active: d.active || null, drafts: { ...d.drafts, ...(unsaved && { [unsaved.key]: unsaved }) } });
 }
-/** Another window wrote something, or the app came back to the front. Never redraws a form, a rating or an open sheet. */
+/** Another window wrote something, or the app came back to the front. Never redraws a form, a rating, an open sheet, or Settings, where a file may be on its way from the picker. */
 async function sync() {
   const active = S.active?.brew.id;
   await load().catch((e) => console.error(e));
   const name = screenName(), typing = app.querySelector('input:focus, textarea:focus, select:focus');
   if ($('dialog[open]') || typing) return;
-  if (name === 'timer' ? S.active?.brew.id !== active : ['', 'history', 'brew', 'settings'].includes(name)) refresh();
+  if (name === 'timer' ? S.active?.brew.id !== active : ['', 'history', 'brew'].includes(name)) refresh();
 }
 
 /** An unfinished first rating survives leaving the screen or closing the app. An abandoned correction does not. */
@@ -235,7 +235,7 @@ function brewScreen() {
     ${since >= 8 && html`<button class="banner soft" data-act="export"><b>${since} חליטות עדיין לא מגובות</b><span>לגעת כדי לשמור קובץ, עדיף ב־iCloud Drive</span></button>`}
     ${!g && html`<section class="empty"><h2>איזו מטחנה יש לך?</h2><p>הבחירה קובעת את מספר הטחינה ואת גודל השינויים.</p><a class="btn" href="#/settings">בחירת מטחנה</a></section>`}
     ${!coffee && html`<section class="empty"><h2>איזה קפה חולטים?</h2><p>אחרי הוספת קפה יופיע כאן מתכון מלא.</p><a class="btn ${g ? '' : 'quiet'}" href="#/coffee/new">הוספת קפה</a></section>`}
-    ${list.length ? html`<div class="picker" role="radiogroup" aria-label="בחירת קפה">${list.map((c) => html`<button role="radio" aria-checked="${c === coffee}" class="bean ${c === coffee ? 'on' : ''}" data-act="pick" data-id="${c.id}"><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small>${badge(fresh(c))}</button>`)}<a class="bean add" href="#/coffee/new">+ קפה חדש</a></div>` : ''}
+    ${list.length ? html`<div class="picker" role="radiogroup" aria-label="בחירת קפה">${list.map((c) => html`<button role="radio" aria-checked="${String(c === coffee)}" class="bean ${c === coffee ? 'on' : ''}" data-act="pick" data-id="${c.id}"><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small>${badge(fresh(c))}</button>`)}<a class="bean add" href="#/coffee/new">+ קפה חדש</a></div>` : ''}
     ${s && html`${stepper({ name: 'dose', label: 'כמות קפה', value: `${num1(dose)} ג׳`, typed: true, hint: usual != null ? `בדרך כלל ${num1(usual)} ג׳` : dose > 30 ? 'הרבה למשפך בגודל 02' : dose < 12 ? 'מעט למשפך בגודל 02' : null })}
       ${usual != null && html`<button class="link" data-act="usual-dose" data-dose="${usual}">חזרה ל־${num1(usual)} ג׳</button>`}
       ${below ? '' : adviceView(s, g)}
@@ -332,7 +332,7 @@ function tasteScreen(id, cool) {
   // A time that cannot be real is not counted: say so here, with the real one a tap away.
   const odd = cool ? null : b.ignoredTime ?? (measuredTime(b) == null ? b.actualTime : null);
   const timeStepper = stepper({ name: 'time', label: 'זמן בפועל', value: draft.time == null ? 'לא נמדד' : mmss(draft.time), hint: `יעד ${mmss(b.target.min)}–${mmss(b.target.max)}`, typed: true });
-  const chip = (k) => html`<button class="chip ${draft.tags.includes(k) ? 'on' : ''}" aria-pressed="${draft.tags.includes(k)}" data-act="tag" data-tag="${k}">${say.TAGS[k]}</button>`;
+  const chip = (k) => html`<button class="chip ${draft.tags.includes(k) ? 'on' : ''}" aria-pressed="${String(draft.tags.includes(k))}" data-act="tag" data-tag="${k}">${say.TAGS[k]}</button>`;
   return html`${header(cool ? 'דירוג אחרי שהתקרר' : 'איך הקפה?', { back: b.tasting ? `#/brew/${id}` : '#/' })}<main class="taste">
     <p class="sub">${c?.name}${cool ? ' · הדירוג ישוקלל עם הקודם' : ''}</p>
     ${first && S.brews.filter(isRated).length < 10 && html`<details><summary>מה זה כל מדד?</summary>${ATTRS.map((k) => html`<p><b>${say.ATTR_LABEL[k]}:</b> ${say.ATTR_HELP[k]}</p>`)}</details>`}
@@ -347,8 +347,10 @@ function tasteScreen(id, cool) {
   </main><div class="cta"><button class="btn big" data-act="save-taste">שמירה</button></div>`;
 }
 
+function brewGone() { delete S.drafts[draft?.key]; draft = unsaved = null; leaveTo('#/'); toast('החליטה הזו נמחקה'); } // in another window
 async function saveTaste() {
-  const b = brewById(draft.id), coffee = coffeeById(b.coffeeId);
+  const b = brewById(draft.id), coffee = coffeeById(b?.coffeeId);
+  if (!b || !coffee) { brewGone(); return; }
   if (draft.taste.score == null) { toast('חסר ציון כללי'); $('[data-slider=score]').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   const values = Object.fromEntries([...ATTRS, 'score'].map((k) => [k, draft.taste[k]]));
   let next;
@@ -588,6 +590,7 @@ const actions = {
   // Not rated means not used by any suggestion; the mark only stops the reminder and says so in the history.
   'skip-rating': async () => {
     const { id, key } = draft;
+    if (!brewById(id)) { brewGone(); return; }
     clearTimeout(tasteTimer); unsaved = null;
     await persist({ brews: [{ ...brewById(id), skipped: true }], drafts: { [key]: null } });
     draft = null; leaveTo('#/'); toast('החליטה לא נספרה');
