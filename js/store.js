@@ -4,6 +4,9 @@ const VERSION = 1; // raise together with a new block in upgrade(); never edit a
 const STORES = ['coffees', 'brews', 'kv'];
 
 let dbp = null;
+// Tells other open windows of the app that something was written.
+const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('v60') : null;
+export const onOtherWindow = (fn) => channel?.addEventListener('message', fn);
 
 function upgrade(db, from) {
   if (from < 1) {
@@ -39,11 +42,15 @@ async function run(mode, fn, retry = true) {
     throw e;
   }
   try {
-    return await new Promise((resolve, reject) => {
-      const out = fn(t);
+    const result = await new Promise((resolve, reject) => {
+      let out;
       t.oncomplete = () => resolve(out && 'result' in out ? out.result : out);
       t.onabort = () => reject(t.error || new Error('aborted')); // fires after every failure
+      // An error half-way must undo what was already asked for: all or nothing.
+      try { out = fn(t); } catch (e) { reject(e); t.abort(); }
     });
+    if (mode === 'readwrite') channel?.postMessage('changed');
+    return result;
   } catch (e) {
     // iOS sometimes loses the database process. Nothing was written, so try once on a fresh connection.
     if (retry && ['UnknownError', 'InvalidStateError', 'AbortError', 'Error'].includes(e.name)) {
@@ -55,24 +62,64 @@ async function run(mode, fn, retry = true) {
   }
 }
 
-export const all = (store) => run('readonly', (t) => t.objectStore(store).getAll());
-export const get = (key) => run('readonly', (t) => t.objectStore('kv').get(key));
-export const set = (key, value) => run('readwrite', (t) => { t.objectStore('kv').put(value, key); });
-export const del = (key) => run('readwrite', (t) => { t.objectStore('kv').delete(key); });
+/** Everything the app keeps in memory, read in one transaction. */
+export const loadAll = () => run('readonly', (t) => {
+  const result = {}, kv = t.objectStore('kv');
+  const read = (name, req) => { req.onsuccess = () => { result[name] = req.result; }; };
+  read('coffees', t.objectStore('coffees').getAll());
+  read('brews', t.objectStore('brews').getAll());
+  for (const k of ['settings', 'active', 'drafts', 'taste']) read(k, kv.get(k));
+  return { result };
+});
 
-/** Writes several records in one transaction: all of them are saved, or none. */
-export const save = ({ coffees = [], brews = [], kv = {} }) => run('readwrite', (t) => {
-  coffees.forEach((c) => t.objectStore('coffees').put(c));
-  brews.forEach((b) => t.objectStore('brews').put(b));
-  for (const [k, v] of Object.entries(kv)) v === null ? t.objectStore('kv').delete(k) : t.objectStore('kv').put(v, k);
+/** Reads a value and writes the new one in the same transaction, so newer data from another window is kept. */
+function modify(store, key, change) {
+  const r = store.get(key);
+  r.onsuccess = () => {
+    const v = change(r.result);
+    if (v === undefined) return;
+    if (store.keyPath) store.put(v); else store.put(v, key);
+  };
+}
+
+/**
+ * Writes several things in one transaction: all of them are saved, or none.
+ *   coffees, brews  [{ id, patch, isNew }]  only the fields that changed. A record deleted meanwhile is not brought back.
+ *   settings        changed settings
+ *   drafts          { key: unfinished rating, or null to remove it }
+ *   kv              { key: value, or null to remove it }
+ * Resolves to the coffees and brews as they are now stored.
+ */
+export const save = ({ coffees = [], brews = [], settings = null, drafts = null, kv = {} }) => run('readwrite', (t) => {
+  const result = { coffees: [], brews: [] };
+  for (const [name, list] of Object.entries({ coffees, brews })) {
+    for (const { id, patch, isNew } of list) modify(t.objectStore(name), id, (now) => {
+      if (!now && !isNew) return undefined;
+      const item = { ...now, ...patch };
+      result[name].push(item);
+      return item;
+    });
+  }
+  const s = t.objectStore('kv');
+  if (settings) modify(s, 'settings', (now) => ({ ...now, ...settings }));
+  if (drafts) modify(s, 'drafts', (now) => Object.fromEntries(Object.entries({ ...now, ...drafts }).filter(([, d]) => d)));
+  for (const [k, v] of Object.entries(kv)) v === null ? s.delete(k) : s.put(v, k);
+  return { result };
 });
-export const removeBrew = (id, coffee) => run('readwrite', (t) => {
+
+const dropDrafts = (t, id) => modify(t.objectStore('kv'), 'drafts', (now) => now && Object.fromEntries(Object.entries(now).filter(([k]) => !k.endsWith(`|${id}`))));
+
+/** Deletes a brew. If "my recipe" came from it, `unlock` clears it on the coffee. */
+export const removeBrew = (id, coffeeId, unlock) => run('readwrite', (t) => {
   t.objectStore('brews').delete(id);
-  t.objectStore('coffees').put(coffee);
+  dropDrafts(t, id);
+  modify(t.objectStore('coffees'), coffeeId, (c) => { const next = c && unlock(c); return next === c ? undefined : next; });
 });
-export const removeCoffee = (id, brewIds) => run('readwrite', (t) => {
+/** Deletes a coffee with all its brews, also those added in another window. */
+export const removeCoffee = (id) => run('readwrite', (t) => {
   t.objectStore('coffees').delete(id);
-  brewIds.forEach((b) => t.objectStore('brews').delete(b));
+  const brews = t.objectStore('brews'), r = brews.getAll();
+  r.onsuccess = () => r.result.forEach((b) => { if (b.coffeeId === id) { brews.delete(b.id); dropDrafts(t, b.id); } });
 });
 
 /** Replaces everything, in one transaction. */

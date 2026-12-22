@@ -51,6 +51,7 @@ async function setup(p, url, { grinder = 'comandante-c40', name = 'אתיופי�
 /** Taps a slider at a value. RTL: low end on the right. */
 async function slide(p, name, v, [min, max] = name === 'score' ? [1, 10] : [-10, 10]) {
   const t = p.locator(`[data-slider=${name}] .track`); await t.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await p.locator('.shield').waitFor({ state: 'detached' }); // a raw tap does not wait for it like click() does
   const b = await t.boundingBox();
   await p.touchscreen.tap(b.x + b.width - 22 - ((v - min) / (max - min)) * (b.width - 44), b.y + b.height / 2);
   assert.equal(Number(await p.locator(`[data-slider=${name}]`).getAttribute('data-value')), v, `${name} slider`);
@@ -178,6 +179,97 @@ const scenarios = {
     await p.goto(url); await act(p, 'del-brew').click(); await p.getByRole('button', { name: 'מחיקה', exact: true }).click(); await p.waitForURL(/#\/history/); await home(); assert.equal(await p.locator('.advice.locked').count(), 0);
     // Sound comes back after a restart in the middle of a brew.
     await act(p, 'start').click(); await p.locator('#timer').waitFor(); await p.reload(); await p.locator('#sound').waitFor(); await w.shot('1-sound'); await act(p, 'sound').click(); await p.clock.resume(); await p.locator('#sound').waitFor({ state: 'hidden' });
+    return w;
+  },
+  async returning() { // found by the second QA pass: leaving the app and coming back, a brew deleted elsewhere
+    const w = await world('returning'), p = await w.open(); await setup(p, w.url);
+    const away = () => p.evaluate(async () => { let v = 'hidden'; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); const tell = () => document.dispatchEvent(new Event('visibilitychange')); tell(); await new Promise((r) => setTimeout(r, 200)); v = 'visible'; tell(); await new Promise((r) => setTimeout(r, 300)); delete document.visibilityState; });
+    assert.equal(await p.locator('.bean.on').getAttribute('aria-checked'), 'true');
+    // Freshness limits being typed, and a backup chosen in the file picker, are still there after coming back.
+    await p.goto(`${w.url}#/settings`); await p.getByText('סימון טריות').click(); const green = p.locator('form[data-form=thresholds] input').first(); await green.fill('9'); await green.blur(); await away(); assert.equal(await green.inputValue(), '9'); assert.ok(await green.isVisible());
+    const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'export').click()]), file = join(w.site, 'r.json'); await dl.saveAs(file); await p.waitForTimeout(600);
+    const [picker] = await Promise.all([p.waitForEvent('filechooser'), act(p, 'import').click()]); await away(); await picker.setFiles(file); await p.getByRole('button', { name: 'שחזור והחלפה' }).waitFor(); await p.keyboard.press('Escape');
+    // The brew being rated was deleted in another window: say so and leave the screen.
+    await p.goto(`${w.url}#/`); await act(p, 'skip-timer').click(); await slide(p, 'score', 6); const id = p.url().split('/').pop();
+    const q = await w.ctx.newPage(); await q.goto(`${w.url}#/brew/${id}`); await act(q, 'del-brew').click(); await q.locator('.shield').waitFor({ state: 'detached' }); await q.getByRole('button', { name: 'מחיקה', exact: true }).click(); await q.waitForURL(/#\/history/); await q.close();
+    await act(p, 'save-taste').click(); await p.getByText('החליטה הזו נמחקה').waitFor(); await p.locator('.dial').waitFor();
+    return w;
+  },
+  async mistakes() { // found by the QA pass: double taps, two windows, failed restore, abandoned edits, forgotten finish
+    const w = await world('mistakes'), p = await w.open(); await setup(p, w.url); const count = (n) => p.waitForFunction((k) => document.querySelectorAll('.row').length === k, n);
+    const twice = async (loc) => { await loc.evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.locator('.shield').waitFor({ state: 'detached' }); const b = await loc.boundingBox(); for (let i = 0; i < 2; i++) { await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await p.waitForTimeout(150); } };
+    const val = (k) => p.locator(`[data-slider=${k}]`).getAttribute('data-value'), pours = () => p.locator('.pours').innerText();
+    // A double tap never acts on what just appeared: the follow-up question, the result screen, the delete confirmation.
+    await act(p, 'skip-timer').click(); await slide(p, 'score', 7);
+    await twice(act(p, 'save-taste')); await p.locator('dialog.sheet').waitFor(); await p.getByRole('button', { name: 'לא ברור לי' }).click(); await p.waitForURL(/#\/brew\//); const url = p.url();
+    await twice(act(p, 'del-brew')); await p.locator('dialog.sheet').waitFor(); await p.keyboard.press('Escape'); await p.locator('dialog').waitFor({ state: 'detached' });
+    // With a keyboard the shield is not in the way, and pressing Enter twice cancels.
+    await act(p, 'del-brew').focus(); await p.keyboard.press('Enter'); await p.locator('dialog.sheet').waitFor(); await p.keyboard.press('Enter'); await p.locator('dialog').waitFor({ state: 'detached' }); assert.equal(p.url(), url);
+    // Quick taps on a stepper all count.
+    await p.goto(`${w.url}#/`); const plus = p.locator('[data-name=dose][data-dir="1"]'); await plus.waitFor(); await p.waitForTimeout(600); const box = await plus.boundingBox();
+    for (let i = 0; i < 6; i++) await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2); await p.getByText('18 ג׳', { exact: true }).waitFor();
+    // An abandoned correction of a saved rating is forgotten.
+    await p.goto(url); await p.getByText('תיקון הפרטים').click(); await slide(p, 'acidity', -9); await p.locator('header a.icon').click(); await p.getByText('תיקון הפרטים').click(); await p.locator('.taste').waitFor(); assert.equal(await val('acidity'), '0');
+    // A restore that fails half-way leaves everything as it was.
+    const dl = p.goto(`${w.url}#/settings`).then(() => p.waitForEvent('download')); await act(p, 'export').click(); const file = join(w.site, 'm.json'); await (await dl).saveAs(file); await p.getByText('גיבוי אחרון').waitFor();
+    await p.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...a) { if (this.name === 'brews') { IDBObjectStore.prototype.put = put; throw new RangeError('simulated'); } return put.apply(this, a); }; });
+    await p.setInputFiles('#file', file); await p.getByRole('button', { name: 'שחזור והחלפה' }).click(); await p.getByText('השחזור נכשל').waitFor(); await p.reload(); await p.goto(`${w.url}#/history`); await count(1);
+    // Two windows: neither undoes what the other saved, and both show it.
+    const q = await w.ctx.newPage(); await q.goto(`${w.url}#/settings`); await q.locator('[data-change=grinder]').selectOption('1z-kultra'); await q.locator('.ginfo a[href="#/grinder/1z-kultra"]').waitFor(); await p.goto(`${w.url}#/`); await p.locator('.dial', { hasText: 'K-Ultra' }).waitFor();
+    await p.locator('[data-name=dose][data-dir="-1"]').click(); await p.getByText('17.5 ג׳', { exact: true }).waitFor(); await q.reload(); assert.equal(await q.locator('[data-change=grinder]').inputValue(), '1z-kultra'); await q.close();
+    // "Finish" pressed much too late: the time is not used, and the real one can be typed.
+    await p.clock.install(); await act(p, 'start').click(); await p.locator('#timer').waitFor(); await p.clock.fastForward(900e3); await p.clock.runFor(500); await act(p, 'stop').click(); await p.locator('.taste .note.warn').waitFor(); await p.clock.resume(); await w.shot('1-forgot');
+    assert.match(await p.locator('[data-stepper=time] .val').innerText(), /לא נמדד/); p.once('dialog', (d) => d.accept('99:00')); await p.locator('[data-stepper=time] .val').click(); await p.getByText('צריך להקליד זמן').waitFor();
+    p.once('dialog', (d) => d.accept('3:55')); await p.locator('[data-stepper=time] .val').click(); await p.getByText('3:55', { exact: true }).waitFor();
+    // "My recipe" shows the pours that were brewed, even after a slower finish.
+    await rate(p, { score: 9 }); await p.locator('.advice.locked').waitFor(); const was = await pours(); await p.goto(`${w.url}#/`); await p.locator('.advice.locked').waitFor(); assert.equal(await pours(), was);
+    // A long link in the notes wraps; "back" after deleting a coffee does not get stuck.
+    await p.goto(`${w.url}#/history`); await p.locator('.row').first().click(); await p.getByText('תיקון הפרטים').click(); await p.locator('[data-input=notes]').fill(`https://example.com/${'a'.repeat(200)}`); await act(p, 'save-taste').click(); await p.waitForURL(/#\/brew\//); await p.locator('.advice').first().waitFor(); await noOverflow(p, 'long link');
+    await p.goto(`${w.url}#/settings`); await p.locator('.row').first().click(); await act(p, 'del-coffee').click(); await p.getByRole('button', { name: 'מחיקה', exact: true }).click(); await p.getByText('הקפה נמחק').waitFor(); await p.goBack(); await p.goBack(); assert.doesNotMatch(p.url(), /#\/coffee\//);
+    return w;
+  },
+  async features() { // "my recipe" that stopped working, skipped brews, backup banner, usual dose, new bag, reading a bag
+    const w = await world('features'), p = await w.open(); await setup(p, w.url, { roast: 'dark' });
+    const home = async () => { await p.goto('about:blank'); await p.goto(`${w.url}#/`); await p.locator('.dial').waitFor(); }, top = (sel) => p.locator(sel).first().evaluate((e) => e.getBoundingClientRect().top + scrollY);
+    const coffees = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('v60'); r.onsuccess = () => { const q = r.result.transaction('coffees').objectStore('coffees').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; }));
+    // The first ratings explain the sliders. A brew that went wrong is skipped: the same recipe again, no reminder, and it can be rated later.
+    const grind = await grindShown(p); await act(p, 'skip-timer').click(); await p.getByText('מה זה כל מדד?').click(); await p.getByText('כמו לימון').waitFor(); await w.shot('01-taste-help'); await noOverflow(p, 'help');
+    await act(p, 'skip-rating').scrollIntoViewIfNeeded(); await w.shot('02-taste-skip'); await act(p, 'skip-rating').click(); await p.getByText('החליטה לא נספרה').waitFor(); await p.locator('.dial').waitFor();
+    assert.equal(await p.locator('.banner').count(), 0); assert.equal(await grindShown(p), grind); await p.goto(`${w.url}#/history`); await p.locator('.row', { hasText: 'לא נספרה' }).click(); await p.getByText('החליטה הזו לא נספרה').waitFor(); await w.shot('03-skipped');
+    await p.getByRole('link', { name: 'דירוג' }).click(); await p.locator('.taste').waitFor(); assert.equal(await act(p, 'skip-rating').count(), 0); await rate(p, { score: 8.5 }); assert.equal(await p.locator('main').getByText('לא נספרה').count(), 0); await p.locator('.advice.locked').waitFor();
+    // Two weak cups on "my recipe": the card says so above the recipe, one tap suggests one change, and there is a way back.
+    for (const score of [5, 4.5]) { await home(); await p.locator('.advice.locked').waitFor(); assert.ok(await top('.advice') > await top('.dial')); await act(p, 'skip-timer').click(); await rate(p, { acidity: 7, sweetness: -5, score }); }
+    assert.match(await p.locator('.advice').innerText(), /קיבלו 5 ו־4.5, לעומת 8.5/); await w.shot('04-decline-result'); await home(); assert.equal(await p.locator('.advice.locked').count(), 0); assert.ok(await top('.advice') < await top('.dial')); await w.shot('05-decline-home'); await noOverflow(p, 'decline');
+    await act(p, 'explore').click(); await p.locator('.change').waitFor(); assert.match(await p.locator('.change').innerText(), /טחינה דקה יותר/); await act(p, 'unexplore').click(); await p.locator('.advice.locked').waitFor(); assert.equal(await grindShown(p), grind);
+    // Another dose is typed, the usual one is shown and is one tap away. Hand edits survive it.
+    await act(p, 'edit-core').click(); await p.locator('[data-name=temp][data-dir="1"]').click(); await p.getByText('88°C').first().waitFor();
+    const type = async (v) => { p.once('dialog', (d) => d.accept(v)); await p.locator('[data-stepper=dose] .val').click(); };
+    await type('300'); await p.getByText('צריך להקליד מספר בין 8 ל־40').waitFor(); await type('30'); await p.getByText('30 ג׳', { exact: true }).waitFor(); await p.getByText('בדרך כלל 15 ג׳').waitFor(); assert.ok(await p.getByText('88°C').count()); await p.evaluate(() => scrollTo(0, 0)); await w.shot('06-dose'); await noOverflow(p, 'dose');
+    await act(p, 'usual-dose').click(); await p.getByText('15 ג׳', { exact: true }).waitFor(); assert.equal(await act(p, 'usual-dose').count(), 0); await act(p, 'reset-core').click();
+    // The reminder saves the backup itself, and a restored backup is not reported as missing one.
+    for (let i = 0; i < 5; i++) { await home(); await act(p, 'skip-timer').click(); await rate(p, { score: 8 }); } await home(); await w.shot('07-backup-banner');
+    const dl = p.waitForEvent('download'); await p.getByText('8 חליטות עדיין לא מגובות').click(); const file = join(w.site, 'f.json'); await (await dl).saveAs(file); await p.getByText('לא מגובות').waitFor({ state: 'detached' });
+    await p.goto(`${w.url}#/settings`); await p.setInputFiles('#file', file); await p.getByRole('button', { name: 'שחזור והחלפה' }).click(); await p.getByText('הגיבוי שוחזר').waitFor(); await home(); assert.equal(await p.getByText('לא מגובות').count(), 0);
+    // An archived coffee bought again, typed with a plain apostrophe: a new bag of the same coffee, with its roast level and recipe.
+    await p.goto(`${w.url}#/settings`); await p.locator('.row').first().click(); await act(p, 'archive').click(); await p.getByText('בארכיון (1)').click(); assert.equal(await p.locator('details .row .badge').count(), 0);
+    const open = async () => { await p.goto('about:blank'); await p.goto(`${w.url}#/coffee/new`); await p.locator('[name=name]').waitFor(); }, save = () => p.getByRole('button', { name: 'שמירה' }).click(), sheet = p.locator('dialog.sheet');
+    await open(); await p.locator('[name=name]').fill("אתיופיה  גוג'י"); await p.locator('[name=origin]').fill('אתיופיה'); await p.locator('[name=roastDate]').fill(daysAgo(3)); await save(); await p.getByText('הקפה הזה כבר שמור').waitFor(); await w.shot('08-same-coffee');
+    await p.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }); assert.equal(await p.locator('[name=origin]').inputValue(), 'אתיופיה'); await save(); await p.getByRole('button', { name: 'שקית חדשה' }).click(); await p.locator('.advice.locked').waitFor(); assert.match(await p.locator('.bean.on').innerText(), /3 ימים/);
+    let all = await coffees(); assert.equal(all.length, 1); assert.deepEqual([all[0].roast, all[0].archived, all[0].origin, all[0].roastDate], ['dark', false, 'אתיופיה', daysAgo(3)]); assert.ok(all[0].locked && all[0].since);
+    await open(); await p.locator('[name=name]').fill('אתיופיה גוג׳י'); await save(); await p.getByRole('button', { name: 'קפה אחר' }).click(); await p.getByText('מתכון התחלתי').waitFor(); assert.equal((await coffees()).length, 2);
+    // From a photo of the bag, through Claude. First with the clipboard, keeping what was typed.
+    const answer = (name) => `הנה:\n\`\`\`\nname: ${name}\nroaster: Nahat\norigin: Kenya\nprocess: Washed\nroast:\nroast date: ${daysAgo(5)}\nnotes: <b>berries</b>\n\`\`\``;
+    await w.ctx.grantPermissions(['clipboard-read', 'clipboard-write']); await open(); await w.shot('09-new-coffee'); await p.locator('[name=roaster]').fill('בית קטן'); await act(p, 'bag').click(); await sheet.waitFor(); await w.shot('10-bag-sheet'); await p.getByRole('button', { name: 'העתקת הבקשה' }).click(); await p.getByText('הבקשה הועתקה').waitFor();
+    const asked = await p.evaluate(() => navigator.clipboard.readText()); assert.ok(asked.includes('roast date:') && !/בית קטן|גוג/.test(asked)); await p.getByRole('button', { name: 'הדבקת התשובה' }).click(); await p.getByText('לא זוהו פרטים').waitFor(); await w.shot('11-bag-unrecognised');
+    // iOS may close the app while the user is in Claude: the form is still there.
+    await p.goto('about:blank'); await p.goto(`${w.url}#/`); await p.locator('.bean.add').click(); await p.locator('[name=name]').waitFor(); assert.equal(await p.locator('[name=roaster]').inputValue(), 'בית קטן');
+    await p.evaluate((t) => navigator.clipboard.writeText(t), answer('Nyeri AA')); await act(p, 'bag').click(); await p.getByRole('button', { name: 'הדבקת התשובה' }).click(); await sheet.waitFor({ state: 'detached' });
+    const field = (n) => p.locator(`[name=${n}]`).inputValue(); assert.deepEqual([await field('name'), await field('roaster'), await field('process'), await field('roastDate'), await field('notes')], ['Nyeri AA', 'בית קטן', 'שטוף', daysAgo(5), '<b>berries</b>']);
+    assert.match(await p.locator('#bag-result').innerText(), /לבדוק את הפרטים.*לא נמצאה דרגת קלייה/); assert.equal((await coffees()).length, 2, 'nothing is saved yet'); await p.evaluate(() => scrollTo(0, 0)); await w.shot('12-bag-filled'); await noOverflow(p, 'bag'); await save(); await p.locator('.bean.on', { hasText: 'Nyeri AA' }).waitFor();
+    // Reading the clipboard refused: paste by hand. The name is a known coffee, so saving asks about a new bag. An abandoned form is forgotten.
+    await p.evaluate(() => { navigator.clipboard.readText = () => Promise.reject(new DOMException('no', 'NotAllowedError')); }); await p.locator('.bean.add').click(); await p.locator('[name=name]').waitFor(); assert.equal(await field('roaster'), '');
+    await act(p, 'bag').click(); await p.getByRole('button', { name: 'הדבקת התשובה' }).click(); await sheet.locator('textarea').fill(answer('nyeri  aa').replace('roast:', 'roast: dark')); await w.shot('13-bag-by-hand'); await p.getByRole('button', { name: 'הדבקת התשובה' }).click(); await sheet.waitFor({ state: 'detached' });
+    assert.ok(await p.locator('[name=roast][value=dark]').isChecked()); assert.doesNotMatch(await p.locator('#bag-result').innerText(), /דרגת קלייה/); await p.locator('[name=roaster]').fill(''); await save(); await p.getByRole('button', { name: 'שקית חדשה' }).click(); await p.getByText('שקית חדשה נשמרה').waitFor(); all = await coffees(); assert.equal(all.length, 3); assert.equal(all.find((c) => c.name === 'Nyeri AA').roast, 'light');
     return w;
   },
   async small() { // smallest supported iPhone, dark mode, every grinder in the list

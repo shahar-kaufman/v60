@@ -21,20 +21,45 @@ export function toast(msg) {
   setTimeout(() => el.remove(), 3200);
 }
 
-/** Bottom sheet with large buttons. Resolves to the chosen value, or undefined when dismissed. */
-export function sheet({ title, body = '', buttons }) {
+// The second tap of a double tap must not press whatever just appeared under the finger.
+// After a screen changes or a sheet opens, a clear shield takes taps on the spot of the last press for a
+// moment. Tapping on keeps it there. Keyboard and VoiceOver do not go through it.
+const SHIELD_MS = 500, TAP_GAP_MS = 350, SHIELD_SIZE = 110;
+let press = null;
+window.addEventListener('pointerdown', (e) => { press = { x: e.clientX, y: e.clientY, at: performance.now() }; }, true);
+export function shield(parent = document.body) {
+  if (!press || performance.now() - press.at > 1000) return;
+  $(':scope > .shield', parent)?.remove();
+  const el = document.createElement('div');
+  el.className = 'shield'; el.setAttribute('aria-hidden', 'true');
+  el.style.cssText = `left:${press.x - SHIELD_SIZE / 2}px;top:${press.y - SHIELD_SIZE / 2}px;width:${SHIELD_SIZE}px;height:${SHIELD_SIZE}px`;
+  let timer, until = 0;
+  const hold = (ms) => { until = Math.max(until, performance.now() + ms); clearTimeout(timer); timer = setTimeout(() => el.remove(), until - performance.now()); };
+  el.addEventListener('pointerdown', () => hold(TAP_GAP_MS));
+  hold(SHIELD_MS);
+  parent.append(el);
+}
+
+/**
+ * Bottom sheet with large buttons. Resolves to the chosen value, or undefined when dismissed.
+ * A button with `run(dialog)` keeps the sheet open until it returns something. Messages to the user go in the body.
+ */
+export function sheet({ title, body = '', extra = '', buttons }) {
+  // With a destructive button on the sheet, the keyboard starts on the harmless one.
+  const careful = buttons.some((b) => b.style === 'danger');
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'sheet';
-    d.innerHTML = html`<h2>${title}</h2>${body && html`<p>${body}</p>`}<div class="stack">${buttons.map((b, i) => html`<button class="btn ${b.style || ''}" data-i="${i}">${b.label}</button>`)}</div>`;
+    d.innerHTML = html`<h2>${title}</h2>${body && html`<p ${buttons.some((b) => b.run) && html`role="status"`}>${body}</p>`}<div class="stack">${extra}${buttons.map((b, i) => html`<button class="btn ${b.style || ''}" data-i="${i}" ${careful && b.style === 'quiet' ? html`autofocus` : ''}>${b.label}</button>`)}</div>`;
     let result;
-    d.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (b) { result = buttons[b.dataset.i].value; d.close(); } else if (e.target === d) d.close();
+    d.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'), { run, value } = buttons[b?.dataset.i] || {};
+      if (run) { result = await run(d); if (result !== undefined) d.close(); } else if (b) { result = value; d.close(); } else if (e.target === d) d.close();
     });
-    d.addEventListener('close', () => { d.remove(); resolve(result); });
+    d.addEventListener('close', () => { d.remove(); shield(); resolve(result); });
     document.body.append(d);
     d.showModal();
+    shield(d);
   });
 }
 

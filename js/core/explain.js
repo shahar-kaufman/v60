@@ -4,11 +4,21 @@ import { mmss, SPLIT_LABEL } from './recipe.js';
 
 export const ATTR_LABEL = { acidity: 'חמיצות', bitterness: 'מרירות', sweetness: 'מתיקות', body: 'גוף', dryness: 'יובש בפה' };
 
+/** What each slider is about, for the first ratings. */
+export const ATTR_HELP = {
+  acidity: 'כמו לימון או תפוח ירוק.', bitterness: 'כמו שוקולד מריר. נשארת אחרי הבליעה.', sweetness: 'כמו פרי בשל או סוכר חום.',
+  body: 'כמה הקפה סמיך בפה. מים מול חלב.', dryness: 'כמו תה שנשרה יותר מדי זמן.',
+};
+
 export const KIND_TITLE = {
   under: 'מיצוי חסר', over: 'מיצוי יתר', uneven: 'מיצוי לא אחיד', lowSweet: 'מאוזן, אבל חסרה מתיקות',
   bright: 'החמיצות בולטת מדי', weak: 'חלש מדי', strong: 'חזק מדי', flat: 'שטוח, חסר חיות', cloying: 'מתוק מדי ביחס לשאר',
   perfect: 'בדיוק נכון', fine: 'מאוזן', unclear: 'לא ברור מה חסר',
 };
+
+/** "1 ימים" reads wrong: one item gets its own wording. */
+export const count = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+export const daysText = (n) => count(n, 'יום אחד', 'ימים');
 
 const KIND_TEXT = {
   under: 'המים לא הוציאו מספיק מהקפה.',
@@ -16,17 +26,26 @@ const KIND_TEXT = {
   uneven: 'חמוץ ומר (או יבש) יחד: חלק מהקפה מוצה יותר מדי וחלק פחות מדי.',
   lowSweet: 'אין פגם ברור, אבל המתיקות נמוכה.',
   bright: 'החמיצות נעימה באופייה, אבל תופסת יותר מדי מקום.',
-  weak: 'הטעם מאוזן, אבל הקפה דליל. זו בעיית חוזק, לא מיצוי.',
-  strong: 'הטעם מאוזן, אבל הקפה מרוכז מדי. זו בעיית חוזק, לא מיצוי.',
+  weak: 'הטעם מאוזן, אבל הקפה דליל.',
+  strong: 'הטעם מאוזן, אבל הקפה מרוכז מדי.',
   flat: 'חסרות חיות וחמיצות נעימה.',
   cloying: 'המתיקות מכסה על שאר הטעמים.',
   perfect: 'כל המדדים בטווח ״בדיוק נכון״.', fine: 'אין מה לתקן.',
   unclear: 'כל המדדים בטווח התקין, אבל הציון לא גבוה.',
 };
 
+// Wording for when the flaw does not come alone, or not the way it usually does.
+const BESIDE = {
+  weak: { text: 'הקפה דליל, וזה הדבר הראשון לתקן.' },
+  strong: { text: 'הקפה מרוכז מדי, וזה הדבר הראשון לתקן.' },
+  lowSweet: { title: 'חסרה מתיקות', text: 'המתיקות נמוכה, וזה הפגם הבולט.' },
+  uneven: { text: 'מר או יבש, למרות שהמים ירדו מהר: חלק מהקפה מוצה יותר מדי וחלק פחות מדי.' },
+};
+const OWN = { weak: 'thin', strong: 'heavy', lowSweet: 'lowSweet' };
+
 const EVIDENCE = {
   sour: 'חמוץ מדי', flat: 'מעט חמיצות', bitter: 'מר מדי', dry: 'מייבש', lowSweet: 'חסרה מתיקות', cloying: 'מתוק מדי',
-  thin: 'גוף דליל', heavy: 'גוף כבד', timeFast: 'ירד מהר מהיעד', timeSlow: 'ירד לאט מהיעד', timeOk: 'הזמן ביעד',
+  thin: 'גוף דליל', heavy: 'גוף כבד', timeFast: 'ירד מהר יותר מהיעד', timeSlow: 'ירד לאט יותר מהיעד', timeOk: 'הזמן ביעד',
 };
 
 const WHY = {
@@ -44,10 +63,16 @@ const WHY = {
   splitForLife: 'חלוקת המזיגות מדגישה חמיצות על חשבון מתיקות, בלי לשנות את המיצוי.',
   fastSoSplit: 'הזמן כבר קצר, וטחינה גסה או מים קרירים היו מחלישים את הקפה עוד. לכן נבחרה חלוקת המזיגות.',
   splitTamesAcid: 'החמיצות נעימה באופייה, ולכן מאזנים אותה בחלוקת המזיגות בלי לשנות את המיצוי.',
-  ratioDirect: 'היחס בין קפה למים הוא הדרך הישירה לשנות חוזק. טחינה הייתה משנה גם את הטעם.',
+  ratioDirect: 'זו בעיית חוזק, לא מיצוי, והיחס בין קפה למים הוא הדרך הישירה לשנות חוזק. טחינה הייתה משנה גם את הטעם.',
+  grindForBody: 'שינוי היחס כבר נוסה או הגיע לגבול. הטחינה משפיעה גם היא על הגוף, אבל פחות ישירות.',
+  furtherRatio: 'גם הטחינה כבר נוסתה. היחס הוא הדרך הישירה לשנות חוזק, והוא עוד לא הגיע לגבול, ולכן ממשיכים בו עוד צעד.',
+  further: 'שאר האפשרויות כבר נוסו, ובכיוון הזה היה שיפור קל. לכן ממשיכים בו עוד צעד.',
+  between: 'במתכון אחד הטעם נטה לצד אחד, ובשני לצד ההפוך. לכן הערך הנכון כנראה ביניהם.',
+  noMiddle: 'השינוי הקודם הלך רחוק מדי, ואין ערך ביניים שעוד לא נוסה. לכן משנים משתנה אחר.',
   coolForAcid: 'טמפרטורה נמוכה יותר שומרת על החמיצות. שינוי טחינה היה משנה גם את הזמן.',
   momentum: 'השינוי הקודם באותו כיוון עזר והבעיה עוד לא נעלמה, ולכן ממשיכים בו.',
   afterFailure: 'השינוי הקודם לא עזר, ולכן חוזרים למתכון הטוב ביותר ומנסים משתנה אחר.',
+  afterNoEffect: 'השינוי הקודם לא הורגש, ולכן ממשיכים מהמתכון האחרון ומשנים משתנה אחר.',
   nextBest: 'האפשרויות שלפניה כבר נוסו או הגיעו לגבול, וזו הבאה בתור.',
   experiment: 'אין בעיה ברורה לתקן. זה ניסוי קטן, ואפשר תמיד לחזור.',
 };
@@ -66,8 +91,9 @@ export function formatValue(variable, value, grinder) {
   }
 }
 
-export function changeTitle({ variable, dir }) {
+export function changeTitle({ variable, dir, to }) {
   const up = dir > 0;
+  if (variable === 'split' && to != null) return to === 0 ? 'מזיגות שוות' : `מזיגה ${SPLIT_LABEL[to]}`;
   return {
     grind: up ? 'טחינה גסה יותר' : 'טחינה דקה יותר', temp: up ? 'מים חמים יותר' : 'מים פחות חמים',
     ratio: up ? 'יותר מים לאותו קפה' : 'פחות מים לאותו קפה', bloom: up ? 'בלום ארוך יותר' : 'בלום קצר יותר',
@@ -75,10 +101,15 @@ export function changeTitle({ variable, dir }) {
   }[variable];
 }
 
-export function effectText({ variable, dir }) {
+export function effectText({ variable, dir, kind }) {
   const up = dir > 0;
+  if (variable === 'grind') {
+    if (kind === 'weak' && !up) return 'יותר מיצוי וזרימה איטית יותר: יותר גוף.';
+    if (kind === 'strong' && up) return 'פחות מיצוי וזרימה מהירה יותר: פחות גוף.';
+    if (kind === 'flat' && up) return 'פחות מיצוי וזרימה מהירה יותר: החמיצות הנעימה בולטת יותר.';
+  }
   return {
-    grind: up ? 'פחות מיצוי וזרימה מהירה יותר: פחות מרירות ויובש.' : 'יותר מיצוי וזרימה איטית יותר: פחות חמיצות, יותר מתיקות.',
+    grind: up ? 'פחות מיצוי וזרימה מהירה יותר: פחות מרירות ויובש.' : 'יותר מיצוי וזרימה איטית יותר: פחות חמיצות, יותר מתיקות וגוף.',
     temp: up ? 'מים חמים מוציאים יותר: פחות חמיצות, יותר מתיקות.' : 'מים פחות חמים מוציאים פחות: פחות מרירות, חמיצות נעימה יותר.',
     ratio: up ? 'הקפה יהיה קל ופחות מרוכז.' : 'הקפה יהיה מרוכז יותר, עם יותר גוף.',
     bloom: up ? 'יותר זמן לשחרור גזים, ולכן הרטבה אחידה יותר.' : 'פחות זמן מגע בתחילת החליטה.',
@@ -88,7 +119,9 @@ export function effectText({ variable, dir }) {
 }
 
 export function detectedText(diag) {
-  return { title: KIND_TITLE[diag.kind], text: KIND_TEXT[diag.kind], evidence: diag.evidence.map((e) => EVIDENCE[e]) };
+  const { kind, evidence } = diag;
+  const other = kind === 'uneven' ? evidence.length && !evidence.includes('sour') : OWN[kind] && evidence.some((e) => e !== OWN[kind] && !e.startsWith('time'));
+  return { title: KIND_TITLE[kind], text: KIND_TEXT[kind], ...(other ? BESIDE[kind] : {}), evidence: evidence.map((e) => EVIDENCE[e]) };
 }
 
 export const whyText = (code) => WHY[code] || '';
@@ -98,15 +131,19 @@ const num = (n) => String(Math.round(n * 10) / 10);
 export function testText(test, grinder) {
   if (!test) return null;
   const score = `הציון: ${num(test.refScore)} ← ${num(test.score)}.`;
-  const what = test.variable ? `${changeTitle(test)} (${formatValue(test.variable, test.from, grinder)} ← ${formatValue(test.variable, test.to, grinder)})` : 'השינוי האחרון';
+  const name = test.variable === 'split' ? FULL_VAR.split : changeTitle(test);
+  const what = test.variable ? `${name} (${formatValue(test.variable, test.from, grinder)} ← ${formatValue(test.variable, test.to, grinder)})` : 'השינוי האחרון';
   if (test.confounded && test.outcome !== 'worse') {
     const names = test.vars.map((v) => FULL_VAR[v]).join(', ');
     return { tone: test.outcome === 'helped' ? 'good' : 'unsure', title: 'השתנה יותר מדבר אחד', text: `השתנו: ${names}. אי אפשר לדעת מה מהם השפיע. ${score}` };
   }
+  const flip = test.crossed && `לפני השינוי: ${EVIDENCE[test.crossed.from]}. אחריו: ${EVIDENCE[test.crossed.to]}.`;
+  if (flip && test.outcome === 'helped') return { tone: 'good', title: 'השינוי עזר, אבל הלך קצת רחוק מדי', text: `${what}. ${flip} ${score}` };
+  if (flip && test.outcome === 'worse') return { tone: 'bad', title: 'השינוי הלך רחוק מדי', text: `${what}. ${flip} ${score}` };
   switch (test.outcome) {
     case 'helped': return { tone: 'good', title: 'השינוי עזר', text: `${what}. ${score}` };
     case 'worse': return { tone: 'bad', title: 'השינוי לא עזר', text: `${what}. ${score}${test.otherWorse ? ` ${ATTR_LABEL[test.otherWorse]}: התרחק מ״בדיוק נכון״.` : ''}` };
-    case 'noEffect': return test.mixed ? { tone: 'bad', title: 'השינוי לא שיפר את הקפה בסך הכול', text: `${what}. משהו אחד השתפר, משהו אחר התקלקל, והציון לא עלה. ${score}` } : { tone: 'bad', title: 'השינוי לא הורגש', text: `${what}. גם אחרי חזרה על המתכון לא היה הבדל ברור. ${score}` };
+    case 'noEffect': return test.mixed ? { tone: 'bad', title: 'השינוי לא שיפר את הקפה בסך הכול', text: `${what}. משהו אחד השתפר, משהו אחר התקלקל, והציון כמעט לא השתנה. ${score}` } : { tone: 'bad', title: 'השינוי לא הורגש', text: `${what}. גם אחרי חזרה על המתכון לא היה הבדל ברור. ${score}` };
     default: return { tone: 'unsure', title: 'עוד לא ברור אם זה עזר', text: `${what}. ההבדל קטן מדי או מעורב. ${score}` };
   }
 }
@@ -125,8 +162,8 @@ export function returnText(r, grinder) {
 
 export function warningText(w) {
   switch (w.code) {
-    case 'ageCompare': return `הפולים היו בגיל שונה מאוד בין שתי החליטות (${w.a} מול ${w.b} ימים), ולכן ההשוואה פחות אמינה.`;
-    case 'ageNow': return `המתכון נבנה כשהפולים היו בני ${w.a} ימים, ועכשיו הם בני ${w.b}. הטעם עשוי להיות שונה.`;
+    case 'ageCompare': return `הפולים היו בגיל שונה מאוד בין שתי החליטות (${w.a} מול ${daysText(w.b)}), ולכן ההשוואה פחות אמינה.`;
+    case 'ageNow': return `המתכון נבנה כשהפולים היו בני ${daysText(w.a)}, ועכשיו הם בני ${daysText(w.b)}. הטעם עשוי להיות שונה.`;
     case 'grinderChanged': return 'המתכון נבנה על מטחנה אחרת. מספר הטחינה הומר בקירוב וכדאי לבדוק אותו.';
     case 'filterChanged': return 'המתכון נבנה עם פילטר אחר, ולכן הזרימה עשויה להשתנות.';
     case 'doseChanged': return `המתכון נבנה עם ${w.a} גרם, ועכשיו ${w.b}. הזמן והטעם עשויים להשתנות.`;
@@ -135,6 +172,7 @@ export function warningText(w) {
 }
 
 export const NOTE_TEXT = {
+  strength: 'היחס הותאם לפי שני המתכונים האחרונים שנשמרו.',
   learned: 'הטחינה הותאמה לפי חליטות טובות שלך בקפה דומה.',
   resting: 'הפולים עוד נחים, ולכן הבלום ארוך יותר.',
   old: 'הפולים כבר לא טריים, ולכן הטחינה מעט דקה יותר.',

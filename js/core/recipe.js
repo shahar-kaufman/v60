@@ -45,33 +45,54 @@ export function calibration({ coffee, coffees = [], brews = [], grinder }) {
   return { offset, count: pool.length, sameProcess: pool[0].sameProcess };
 }
 
+/** Prefers stronger or weaker coffee? -1 / +1 when the last two recipes saved for other coffees moved the ratio the same way, else 0. */
+export function strengthHabit({ coffee, coffees = [] }) {
+  const moved = coffees.filter((c) => c.id !== coffee.id && c.locked?.score >= 8).sort((a, b) => b.locked.at - a.locked.at).slice(0, 2)
+    .map((c) => c.locked.core.ratio - (ROASTS[c.roast] || ROASTS.medium).ratio);
+  return moved.length === 2 && moved.every((d) => Math.abs(d) >= 0.5) && moved[0] * moved[1] > 0 ? Math.sign(moved[0]) : 0;
+}
+
 /** First recipe for a coffee, with the reasons for each adjustment. */
-export function firstRecipe({ coffee, grinder, dose, freshnessKey, learned }) {
+export function firstRecipe({ coffee, grinder, dose, freshnessKey, learned, strength = 0 }) {
   const r = ROASTS[coffee.roast] || ROASTS.medium;
   const notes = [];
   let grind = startGrind(grinder, coffee.roast);
   let bloomTime = 45;
   if (learned) { grind += learned.offset; notes.push('learned'); }
+  const ratio = Math.min(LIMITS.ratio[1], Math.max(LIMITS.ratio[0], r.ratio + strength));
+  if (ratio !== r.ratio) notes.push('strength');
   if (freshnessKey === 'resting') { bloomTime = 60; notes.push('resting'); }
   if (freshnessKey === 'yellow' || freshnessKey === 'red') { grind -= grindStep(grinder); notes.push('old'); }
-  const core = { dose, ratio: r.ratio, temp: r.temp, grind: clampGrind(grinder, grind), bloomMult: 3, bloomTime, pours: 3, split: 0 };
+  const core = { dose, ratio, temp: r.temp, grind: clampGrind(grinder, grind), bloomMult: 3, bloomTime, pours: 3, split: 0 };
   return { core, notes };
+}
+
+/** The dose used most in the last ten brews, or null when none was used at least three times. */
+export function usualDose(brews) {
+  const last = [...brews].sort((a, b) => b.createdAt - a.createdAt).slice(0, 10).map((b) => b.actual.dose);
+  const times = (d) => last.filter((x) => x === d).length;
+  const top = last.reduce((a, d) => (times(d) > times(a) ? d : a), last[0]);
+  return times(top) >= 3 ? top : null;
 }
 
 export const waterOf = (core) => Math.round(core.dose * core.ratio);
 
-/** Full schedule. The last cumulative weight always equals the total water. */
+/**
+ * Full schedule. The last cumulative weight always equals the total water.
+ * "My recipe" aims for the time of the good cup, but its pours keep the rhythm that was brewed: `target.base`.
+ */
 export function schedule(core, target) {
+  const pace = target.base || target;
   const water = waterOf(core);
   const bloomWater = Math.min(Math.round(core.dose * core.bloomMult), water);
   const rest = water - bloomWater;
   const w = Array(core.pours).fill(1);
   if (core.pours >= 2) [w[0], w[1]] = SPLIT[core.split] || SPLIT[0];
   const sum = w.reduce((a, b) => a + b, 0);
-  const mid = (target.min + target.max) / 2;
+  const mid = (pace.min + pace.max) / 2;
   let gap = Math.min(60, Math.max(25, Math.round((mid * 0.72 - core.bloomTime) / core.pours / 5) * 5));
   // The last pour has to leave time to drain before the target.
-  if (core.pours > 1) gap = Math.max(10, Math.min(gap, Math.floor((target.min - 15 - core.bloomTime) / (core.pours - 1) / 5) * 5));
+  if (core.pours > 1) gap = Math.max(10, Math.min(gap, Math.floor((pace.min - 15 - core.bloomTime) / (core.pours - 1) / 5) * 5));
   const steps = [{ type: 'bloom', at: 0, add: bloomWater, to: bloomWater }];
   let acc = 0;
   w.forEach((x, i) => {
@@ -80,6 +101,24 @@ export function schedule(core, target) {
     steps.push({ type: 'pour', n: i + 1, at: core.bloomTime + i * gap, add: to - steps[steps.length - 1].to, to });
   });
   return { water, bloomWater, steps, target };
+}
+
+/** Moves a target window, together with the one that sets the pour times. */
+export function shiftTarget(t, sec) {
+  const by = (x) => ({ min: x.min + sec, max: x.max + sec });
+  return t.base ? { ...by(t), base: by(t.base) } : by(t);
+}
+
+/** Finish times that can be real. Before the last pour it cannot be over; far beyond the target "finish" was forgotten. */
+export function timeLimits(core, target) {
+  return { lo: schedule(core, target).steps.at(-1).at, hi: Math.max(target.max * 2, target.max + 180) };
+}
+
+/** The time the brew took, or null when it was not measured or cannot be real. */
+export function measuredTime({ actual, target, actualTime: t }) {
+  if (t == null || !target) return null;
+  const { lo, hi } = timeLimits(actual, target);
+  return t >= lo && t <= hi ? t : null;
 }
 
 /** Applies one change; returns null when it would leave the allowed range or change nothing.
@@ -101,6 +140,16 @@ export function applyChange(core, { variable, dir, mag = 1 }, grinder) {
     default: throw new Error(`unknown variable ${variable}`);
   }
   return next[VALUE_KEY[variable]] == null || !changedVars(core, next, grinder).length ? null : next;
+}
+
+const FINEST = { temp: 1, ratio: 0.5, bloom: 5, pours: 1, split: 1 };
+
+/** Settings strictly between two values of one variable, nearest to `share` of the way first. */
+export function between(core, variable, to, share, grinder) {
+  const key = VALUE_KEY[variable], unit = variable === 'grind' ? grinder.unit : FINEST[variable];
+  const n = Math.round(Math.abs(to - core[key]) / unit), sign = Math.sign(to - core[key]);
+  const at = (k) => { const v = core[key] + sign * k * unit; return { ...core, [key]: variable === 'grind' ? snapGrind(grinder, v) : v }; };
+  return Array.from({ length: Math.max(0, n - 1) }, (_, i) => i + 1).sort((a, b) => Math.abs(a - n * share) - Math.abs(b - n * share)).map(at);
 }
 
 /** Which variables differ between two core recipes. */

@@ -37,3 +37,15 @@ export function agesFarApart(a, b, thresholds = DEFAULT_THRESHOLDS) {
   const oneResting = a < thresholds.green !== b < thresholds.green;
   return gap >= 14 || (oneResting && gap >= 5);
 }
+
+/**
+ * A corrected roast date also corrects the age stored with the brews that used the old one.
+ * If any of them was brewed before the new date, it is a new bag and the old ages stay.
+ * Returns the changed brews.
+ */
+export function correctedAges(brews, oldDate, newDate) {
+  if (!newDate || newDate === (oldDate || '')) return [];
+  const age = (date, b) => ageInDays(date, new Date(b.createdAt));
+  const own = brews.filter((b) => (b.ageDays ?? null) === age(oldDate, b)).map((b) => ({ ...b, ageDays: age(newDate, b) }));
+  return own.every((b) => b.ageDays >= 0) ? own : [];
+}
