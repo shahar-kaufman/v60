@@ -62,6 +62,11 @@ async function rate(p, t, answer) {
   if (answer) { await p.locator('dialog.sheet').waitFor(); await p.getByRole('button', { name: answer }).click(); }
   await p.waitForURL(/#\/brew\//);
 }
+/** From the first screen: the three lines on the coffee, then the pencil. */
+async function openCoffee(p, w) {
+  await p.goto(`${w.url}#/`); await p.locator('.slot .icon').first().click(); await p.locator('.lines').first().waitFor(); await noOverflow(p, 'coffee details');
+  await p.getByRole('link', { name: 'עריכה' }).click(); await p.locator('form[data-form=coffee]').waitFor();
+}
 const grindShown = (p) => p.locator('.dial strong').innerText();
 const noOverflow = async (p, where) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll on ${where}`);
 
@@ -138,16 +143,15 @@ const scenarios = {
     const w = await world('backup'), p = await w.open(); await setup(p, w.url, { name: '<img src=x onerror=alert(1)>' });
     assert.equal(await p.locator('.bean img').count(), 0); await act(p, 'skip-timer').click(); await rate(p, { body: -6, score: 6 });
     await p.goto(`${w.url}#/settings`); const dl = p.waitForEvent('download'); await act(p, 'export').click(); const file = join(w.site, 'b.json'); await (await dl).saveAs(file);
-    await p.getByText('סימון טריות').click(); await p.locator('[name=green]').fill('14'); await p.getByRole('button', { name: 'שמירת הסימון' }).click(); await p.locator('.row .badge.resting').waitFor();
+    await p.getByText('סימון טריות').click(); await p.locator('[name=green]').fill('14'); await p.getByRole('button', { name: 'שמירת הסימון' }).click(); await p.getByText('הסימון עודכן').waitFor(); await p.goto(`${w.url}#/`); await p.locator('.bean .badge.resting').waitFor(); await p.goto(`${w.url}#/settings`);
     await p.locator('.ginfo .btn').click(); await p.locator('[name=min]').fill('20'); await p.locator('[name=max]').fill('30'); await p.locator('[name=step]').fill('1'); await p.getByRole('button', { name: 'שמירה' }).click();
     await p.getByText('תוקן ידנית').waitFor();
     await p.locator('[data-change=grinder]').selectOption('__new'); await p.locator('[name=name]').fill('הסבא'); await p.locator('[name=kind]').selectOption('stepless'); await p.locator('[name=unit]').fill('0.5'); await p.locator('[name=min]').fill('10'); await p.locator('[name=max]').fill('20'); await p.getByRole('button', { name: 'שמירה' }).click();
     await p.getByText('הוזן ידנית').waitFor(); await w.shot('1-custom'); await p.goto(`${w.url}#/`); await p.getByText('המתכון נבנה על מטחנה אחרת').waitFor();
-    await p.goto(`${w.url}#/settings`); await p.locator('.row').first().click(); await act(p, 'archive').click(); await p.getByText('בארכיון (1)').waitFor();
+    await openCoffee(p, w); await act(p, 'archive').click(); await p.getByText('עבר לארכיון').waitFor(); await p.goto(`${w.url}#/settings`); await p.getByText('בארכיון (1)').waitFor();
     await p.setInputFiles('#file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"app":"other"}') }); await p.getByText('זה לא קובץ גיבוי של האפליקציה').waitFor(); await p.getByText('בארכיון (1)').waitFor();
     await p.setInputFiles('#file', file); await p.getByRole('button', { name: 'שחזור והחלפה' }).click(); await p.getByText('הגיבוי שוחזר').waitFor();
-    assert.equal(await p.getByText('בארכיון').count(), 0); assert.equal(await p.locator('[data-change=grinder]').inputValue(), 'comandante-c40'); assert.equal(await p.locator('.row .badge.green').count(), 1);
-    await p.goto(`${w.url}#/`); await p.locator('.change').waitFor(); assert.match(await p.locator('.change').innerText(), /פחות מים/);
+    assert.equal(await p.getByText('בארכיון').count(), 0); assert.equal(await p.locator('[data-change=grinder]').inputValue(), 'comandante-c40'); await p.goto(`${w.url}#/`); await p.locator('.bean .badge.green').waitFor(); await p.locator('.change').waitFor(); assert.match(await p.locator('.change').innerText(), /פחות מים/);
     return w;
   },
   async review() { // screen-level traces from the independent review
@@ -223,9 +227,13 @@ const scenarios = {
     p.once('dialog', (d) => d.accept('3:55')); await p.locator('[data-stepper=time] .val').click(); await p.getByText('3:55', { exact: true }).waitFor();
     // "My recipe" shows the pours that were brewed, even after a slower finish.
     await rate(p, { score: 9 }); await p.locator('.advice.locked').waitFor(); const was = await pours(); await p.goto(`${w.url}#/`); await p.locator('.advice.locked').waitFor(); assert.equal(await pours(), was);
+    // Edited from the first screen: the details show the new value, and "back" leads to the first screen.
+    await openCoffee(p, w); await p.locator('[name=origin]').fill('סידאמו'); await p.getByRole('button', { name: 'שמירה' }).click(); await p.locator('.lines dd', { hasText: 'סידאמו' }).waitFor(); await p.getByRole('link', { name: 'חזרה' }).click(); await p.locator('.slot').first().waitFor();
+    // The score waits at 1, grey, and saving without choosing one is refused.
+    await act(p, 'skip-timer').click(); const score = p.locator('[data-slider=score]'); assert.equal(await score.getAttribute('data-value'), ''); assert.equal(await score.locator('.thumb').evaluate((e) => e.style.insetInlineStart), '0%'); await act(p, 'save-taste').click(); await p.getByText('חסר ציון כללי').waitFor(); await slide(p, 'score', 1); await act(p, 'skip-rating').click(); await p.locator('.slot').first().waitFor();
     // A long link in the notes wraps; "back" after deleting a coffee does not get stuck.
-    await p.goto(`${w.url}#/history`); await p.locator('.row').first().click(); await p.getByText('תיקון הפרטים').click(); await p.locator('[data-input=notes]').fill(`https://example.com/${'a'.repeat(200)}`); await act(p, 'save-taste').click(); await p.waitForURL(/#\/brew\//); await p.locator('.advice').first().waitFor(); await noOverflow(p, 'long link');
-    await p.goto(`${w.url}#/settings`); await p.locator('.row').first().click(); await act(p, 'del-coffee').click(); await p.getByRole('button', { name: 'מחיקה', exact: true }).click(); await p.getByText('הקפה נמחק').waitFor(); await p.goBack(); await p.goBack(); assert.doesNotMatch(p.url(), /#\/coffee\//);
+    await p.goto(`${w.url}#/history`); await p.locator('.row').nth(1).click(); await p.getByText('תיקון הפרטים').click(); await p.locator('[data-input=notes]').fill(`https://example.com/${'a'.repeat(200)}`); await act(p, 'save-taste').click(); await p.waitForURL(/#\/brew\//); await p.locator('.advice').first().waitFor(); await noOverflow(p, 'long link');
+    await openCoffee(p, w); await act(p, 'del-coffee').click(); await p.getByRole('button', { name: 'מחיקה', exact: true }).click(); await p.getByText('הקפה נמחק').waitFor(); await p.goBack(); await p.goBack(); assert.doesNotMatch(p.url(), /#\/(coffee|edit)\//);
     return w;
   },
   async features() { // "my recipe" that stopped working, skipped brews, backup banner, usual dose, new bag, reading a bag
@@ -251,7 +259,7 @@ const scenarios = {
     const dl = p.waitForEvent('download'); await p.getByText('8 חליטות עדיין לא מגובות').click(); const file = join(w.site, 'f.json'); await (await dl).saveAs(file); await p.getByText('לא מגובות').waitFor({ state: 'detached' });
     await p.goto(`${w.url}#/settings`); await p.setInputFiles('#file', file); await p.getByRole('button', { name: 'שחזור והחלפה' }).click(); await p.getByText('הגיבוי שוחזר').waitFor(); await home(); assert.equal(await p.getByText('לא מגובות').count(), 0);
     // An archived coffee bought again, typed with a plain apostrophe: a new bag of the same coffee, with its roast level and recipe.
-    await p.goto(`${w.url}#/settings`); await p.locator('.row').first().click(); await act(p, 'archive').click(); await p.getByText('בארכיון (1)').click(); assert.equal(await p.locator('details .row .badge').count(), 0);
+    await openCoffee(p, w); await act(p, 'archive').click(); await p.getByText('עבר לארכיון').waitFor(); await p.goto(`${w.url}#/settings`); await p.getByText('בארכיון (1)').click(); assert.equal(await p.locator('details .row .badge').count(), 0);
     const open = async () => { await p.goto('about:blank'); await p.goto(`${w.url}#/coffee/new`); await p.locator('[name=name]').waitFor(); }, save = () => p.getByRole('button', { name: 'שמירה' }).click(), sheet = p.locator('dialog.sheet');
     await open(); await p.locator('[name=name]').fill("אתיופיה  גוג'י"); await p.locator('[name=origin]').fill('אתיופיה'); await p.locator('[name=roastDate]').fill(daysAgo(3)); await save(); await p.getByText('הקפה הזה כבר שמור').waitFor(); await w.shot('08-same-coffee');
     await p.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }); assert.equal(await p.locator('[name=origin]').inputValue(), 'אתיופיה'); await save(); await p.getByRole('button', { name: 'שקית חדשה' }).click(); await p.locator('.advice.locked').waitFor(); assert.match(await p.locator('.bean.on').innerText(), /3 ימים/);

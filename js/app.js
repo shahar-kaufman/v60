@@ -108,10 +108,10 @@ function targetOf(coffee, core, mode) {
 }
 
 // ---------- shared pieces ----------
-const header = (title, { back, gear } = {}) => html`<header class="top">
+const header = (title, { back, gear, edit } = {}) => html`<header class="top">
   ${back ? html`<a class="icon" href="${back}" aria-label="חזרה">${ICON.back}</a>` : html`<span class="icon"></span>`}
   <h1 dir="auto">${title}</h1>
-  ${gear ? html`<a class="icon" href="#/settings" aria-label="הגדרות">${ICON.gear}</a>` : html`<span class="icon"></span>`}
+  ${gear ? html`<a class="icon" href="#/settings" aria-label="הגדרות">${ICON.gear}</a>` : edit ? html`<a class="icon" href="${edit}" aria-label="עריכה">${ICON.edit}</a>` : html`<span class="icon"></span>`}
 </header>`;
 const tabs = (on) => html`<nav class="tabs"><a href="#/" class="${on === 'brew' ? 'on' : ''}">${ICON.cup}<span>חליטה</span></a><a href="#/history" class="${on === 'history' ? 'on' : ''}">${ICON.list}<span>היסטוריה</span></a></nav>`;
 const badge = (f) => html`<span class="badge ${f.key}">${f.days != null && f.days >= 0 ? html`${say.daysText(f.days)} · ` : ''}${f.label}</span>`;
@@ -235,7 +235,7 @@ function brewScreen() {
     ${since >= 8 && html`<button class="banner soft" data-act="export"><b>${since} חליטות עדיין לא מגובות</b><span>לגעת כדי לשמור קובץ, עדיף ב־iCloud Drive</span></button>`}
     ${!g && html`<section class="empty"><h2>איזו מטחנה יש לך?</h2><p>הבחירה קובעת את מספר הטחינה ואת גודל השינויים.</p><a class="btn" href="#/settings">בחירת מטחנה</a></section>`}
     ${!coffee && html`<section class="empty"><h2>איזה קפה חולטים?</h2><p>אחרי הוספת קפה יופיע כאן מתכון מלא.</p><a class="btn ${g ? '' : 'quiet'}" href="#/coffee/new">הוספת קפה</a></section>`}
-    ${list.length ? html`<div class="picker" role="radiogroup" aria-label="בחירת קפה">${list.map((c) => html`<button role="radio" aria-checked="${String(c === coffee)}" class="bean ${c === coffee ? 'on' : ''}" data-act="pick" data-id="${c.id}"><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small>${badge(fresh(c))}</button>`)}<a class="bean add" href="#/coffee/new">+ קפה חדש</a></div>` : ''}
+    ${list.length ? html`<div class="picker" role="radiogroup" aria-label="בחירת קפה">${list.map((c) => html`<div class="slot"><button role="radio" aria-checked="${String(c === coffee)}" class="bean ${c === coffee ? 'on' : ''}" data-act="pick" data-id="${c.id}"><b dir="auto">${c.name}</b><small><bdi>${c.roaster || c.origin || ROASTS[c.roast].label}</bdi></small>${badge(fresh(c))}</button><a class="icon" href="#/coffee/${c.id}" aria-label="הפרטים של ${c.name}">${ICON.details}</a></div>`)}<a class="bean add" href="#/coffee/new">+ קפה חדש</a></div>` : ''}
     ${s && html`${stepper({ name: 'dose', label: 'כמות קפה', value: `${num1(dose)} ג׳`, typed: true, hint: usual != null ? `בדרך כלל ${num1(usual)} ג׳` : dose > 30 ? 'הרבה למשפך בגודל 02' : dose < 12 ? 'מעט למשפך בגודל 02' : null })}
       ${usual != null && html`<button class="link" data-act="usual-dose" data-dose="${usual}">חזרה ל־${num1(usual)} ג׳</button>`}
       ${below ? '' : adviceView(s, g)}
@@ -416,8 +416,8 @@ function settingsScreen() {
   const st = S.settings, g = grinderOf(st.grinderId), f = filterOf(st.filterId), t = st.thresholds;
   const opt = (x) => html`<option value="${x.id}" ${x.id === st.grinderId ? html`selected` : ''}>${x.name}</option>`;
   const custom = g && st.customGrinders.some((x) => x.id === g.id);
-  const active = S.coffees.filter((c) => !c.archived), archived = S.coffees.filter((c) => c.archived);
-  const row = (c) => html`<a class="row" href="#/coffee/${c.id}"><span><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small></span>${c.archived ? '' : badge(fresh(c))}</a>`;
+  const archived = S.coffees.filter((c) => c.archived);
+  const row = (c) => html`<a class="row" href="#/coffee/${c.id}"><span><b dir="auto">${c.name}</b><small>${coffeeSub(c)}</small></span></a>`;
   return html`${header('הגדרות', { back: '#/' })}<main>
   <section class="group"><h2>מטחנה</h2>
     <label class="field"><span>הדגם שלי</span><select data-change="grinder"><option value="" ${g ? '' : html`selected`} disabled>בחירה מהרשימה</option>
@@ -430,7 +430,7 @@ function settingsScreen() {
   <section class="group"><h2>פילטרים</h2>
     <label class="field"><span>הנייר שלי</span><select data-change="filter">${[...FILTERS, ...st.customFilters].map((x) => html`<option value="${x.id}" ${x.id === f.id ? html`selected` : ''}>${x.name}</option>`)}<option value="__new">אחר, הזנה ידנית…</option></select></label>
     <label class="field"><span>מהירות זרימה (הערכה, אפשר לתקן)</span><select data-change="flow">${Object.entries(FLOW).map(([k, v]) => html`<option value="${k}" ${k === f.flow ? html`selected` : ''}>${v.label}</option>`)}</select></label></section>
-  <section class="group"><h2>הקפה שלי</h2>${active.map(row)}<a class="btn quiet" href="#/coffee/new">הוספת קפה</a>
+  <section class="group"><h2>הקפה שלי</h2><p class="note">הוספה ועריכה: במסך החליטה, בכפתור שלושת הקווים שעל הקפה.</p>
     ${archived.length ? html`<details><summary>בארכיון (${archived.length})</summary>${archived.map(row)}</details>` : ''}
     <details ${draft?.thOpen ? html`open` : ''}><summary>סימון טריות לפי ימים מהקלייה</summary>
       <form data-form="thresholds" class="th">${[['green', 'בשיא, מיום'], ['yellow', 'מתיישנים, מיום'], ['red', 'ישנים, מיום']].map(([k, l]) => html`<label class="field"><span><i class="dot ${k}"></i>${l}</span><input name="${k}" type="number" inputmode="numeric" min="1" value="${t[k]}" required></label>`)}<p class="note">לפני כן הפולים מסומנים ״נחים״.</p><button class="btn quiet">שמירת הסימון</button></form></details></section>
@@ -456,20 +456,34 @@ function grinderScreen(id) {
     ${!isNew && custom ? html`<button class="btn danger" data-act="del-grinder" data-id="${id}">מחיקת המטחנה</button>` : ''}</main>`;
 }
 
+/** Everything known about one coffee. The pencil opens the form. */
 function coffeeScreen(id) {
+  if (id === 'new') return coffeeForm(id);
+  const c = coffeeById(id);
+  if (!c) { leaveTo('#/'); return html``; }
+  const [y, m, d] = (c.roastDate || '').split('-'), brews = brewsOf(id), scores = brews.filter(isRated).map((b) => effectiveTaste(b.tasting).score);
+  const L = c.locked, g = L && grinderOf(L.grinderId);
+  const line = (label, value) => html`<div><dt>${label}</dt><dd dir="auto">${value || html`<small>לא מולא</small>`}</dd></div>`;
+  return html`${header('פרטי הקפה', { back: c.archived ? '#/settings' : '#/', edit: `#/edit/${id}` })}<main>
+    <section class="card"><h2 dir="auto">${c.name}</h2><dl class="lines">${line('בית קלייה', c.roaster)}${line('מקור', c.origin)}${line('עיבוד', c.process)}${line('דרגת קלייה', ROASTS[c.roast].label)}${line('תאריך קלייה', y && html`${ltr(`${+d}.${+m}.${y}`)} ${badge(fresh(c))}`)}${line('הערות', c.notes)}</dl></section>
+    ${L && g && html`<section class="card"><h2>המתכון שלי</h2><dl class="lines">${line('טחינה', html`${ltr(formatGrind(g, L.core.grind))} <small>${g.name}</small>`)}${line('טמפרטורה', ltr(`${L.core.temp}°C`))}${line('קפה ומים', `${num1(L.core.dose)} ג׳ · ${waterOf(L.core)} ג׳`)}${L.score != null ? line('ציון', ltr(num1(L.score))) : ''}</dl></section>`}
+    <section class="card"><h2>חליטות</h2>${brews.length ? html`<p>${say.count(brews.length, 'חליטה אחת', 'חליטות')}${scores.length ? html` · הציון הגבוה: ${ltr(num1(Math.max(...scores)))}` : ''}</p><a class="btn quiet" href="#/history/${id}">החליטות של הקפה הזה</a>` : html`<p class="sub">עוד לא נחלט.</p>`}</section></main>`;
+}
+
+function coffeeForm(id) {
   const isNew = id === 'new', kept = isNew && keptForm();
   const c = isNew ? { roast: 'light', ...kept?.values } : coffeeById(id);
-  if (!c) { leaveTo('#/settings'); return html``; }
+  if (!c) { leaveTo('#/'); return html``; }
   const max = isoDay(new Date());
   const inp = (name, label, list) => html`<label class="field"><span>${label}</span><input name="${name}" value="${c[name] ?? ''}" maxlength="80" ${name === 'name' ? html`required` : ''} ${list ? html`list="${name}-l"` : ''}>${list && html`<datalist id="${name}-l">${list.map((x) => html`<option value="${x}">`)}</datalist>`}</label>`;
-  return html`${header(id === 'new' ? 'קפה חדש' : 'עריכת קפה', { back: id === 'new' ? '#/' : '#/settings' })}<main><form data-form="coffee" data-id="${id}" ${kept?.roastSet ? html`data-roast-set` : ''}>
+  return html`${header(id === 'new' ? 'קפה חדש' : 'עריכת קפה', { back: id === 'new' ? '#/' : `#/coffee/${id}` })}<main><form data-form="coffee" data-id="${id}" ${kept?.roastSet ? html`data-roast-set` : ''}>
     ${isNew && html`<button type="button" class="link" data-act="bag">מילוי מצילום של השקית</button><p class="note" id="bag-result" role="status" hidden></p>`}
     ${inp('name', 'שם', isNew && S.coffees.length ? [...new Set(S.coffees.map((x) => x.name))] : null)}${inp('roaster', 'בית קלייה')}${inp('origin', 'מקור')}${inp('process', 'עיבוד', ['שטוף', 'טבעי', 'האני', 'אנאירובי'])}
     <fieldset class="seg"><legend>דרגת קלייה</legend>${Object.entries(ROASTS).map(([k, r]) => html`<label><input type="radio" name="roast" value="${k}" ${c.roast === k ? html`checked` : ''}><span>${r.label}</span></label>`)}</fieldset>
     <label class="field"><span>תאריך קלייה</span><input name="roastDate" type="date" max="${max}" value="${c.roastDate ?? ''}"></label>
     <label class="field"><span>הערות</span><textarea name="notes" rows="3" maxlength="500">${c.notes ?? ''}</textarea></label>
     <button class="btn big">שמירה</button></form>
-    ${id !== 'new' ? html`<div class="stack">${brewsOf(id).length ? html`<a class="btn quiet" href="#/history/${id}">החליטות של הקפה הזה</a>` : ''}<button class="btn quiet" data-act="archive" data-id="${id}">${c.archived ? 'החזרה מהארכיון' : 'נגמר, להעביר לארכיון'}</button><button class="btn danger" data-act="del-coffee" data-id="${id}">מחיקת הקפה</button></div>` : ''}</main>`;
+    ${id !== 'new' ? html`<div class="stack"><button class="btn quiet" data-act="archive" data-id="${id}">${c.archived ? 'החזרה מהארכיון' : 'נגמר, להעביר לארכיון'}</button><button class="btn danger" data-act="del-coffee" data-id="${id}">מחיקת הקפה</button></div>` : ''}</main>`;
 }
 
 // The answer comes from the Claude app, and iOS may close this one meanwhile: the unsaved form waits for a day.
@@ -522,7 +536,7 @@ function fillCoffee(found) {
 
 // ---------- routing ----------
 let lastRoute = null;
-const SCREENS = { '': brewScreen, timer: timerScreen, taste: (id) => tasteScreen(id, false), cool: (id) => tasteScreen(id, true), brew: brewDetail, history: historyScreen, settings: settingsScreen, grinder: grinderScreen, coffee: coffeeScreen };
+const SCREENS = { '': brewScreen, timer: timerScreen, taste: (id) => tasteScreen(id, false), cool: (id) => tasteScreen(id, true), brew: brewDetail, history: historyScreen, settings: settingsScreen, grinder: grinderScreen, coffee: coffeeScreen, edit: coffeeForm };
 /** `quick`: redraw after a stepper tap, where the next tap on the same spot is meant. */
 function route({ keepScroll = false, quick = false } = {}) {
   const [, hashName = '', id] = location.hash.split('/'), name = Object.hasOwn(SCREENS, hashName) ? hashName : '';
@@ -603,8 +617,8 @@ const actions = {
     toast((await device.copyText(t)) ? 'הסיכום הועתק. אפשר להדביק ב־Claude' : 'ההעתקה נכשלה');
   },
   'del-brew': async (el) => { const b = brewById(el.dataset.id); if (!(await sheet({ title: 'למחוק את החליטה?', body: 'ההצעות יחושבו מחדש בלעדיה.', buttons: [{ label: 'מחיקה', value: true, style: 'danger' }, { label: 'ביטול', style: 'quiet' }] }))) return; writes += 1; await store.removeBrew(b.id, b.coffeeId, (c) => unlockIfDeleted(c, b.id)).catch(failure(DELETE_FAILED)); await load(); draft = null; leaveTo('#/history'); toast('החליטה נמחקה'); },
-  archive: async (el) => { const c = coffeeById(el.dataset.id); await persist({ coffees: [{ ...c, archived: !c.archived }] }); leaveTo('#/settings'); toast(c.archived ? 'הקפה חזר לרשימה' : 'הקפה עבר לארכיון'); },
-  'del-coffee': async (el) => { const c = coffeeById(el.dataset.id), n = brewsOf(c.id).length; if (!(await sheet({ title: `למחוק את ${c.name}?`, body: n ? `${say.count(n, 'תימחק גם חליטה אחת', 'חליטות יימחקו איתו')}. אפשר להעביר לארכיון במקום.` : '', buttons: [{ label: 'מחיקה', value: true, style: 'danger' }, { label: 'ביטול', style: 'quiet' }] }))) return; writes += 1; await store.removeCoffee(c.id).catch(failure(DELETE_FAILED)); await load(); draft = null; leaveTo('#/settings'); toast('הקפה נמחק'); },
+  archive: async (el) => { const c = coffeeById(el.dataset.id); await persist({ coffees: [{ ...c, archived: !c.archived }] }); leaveTo('#/'); toast(c.archived ? 'הקפה חזר לרשימה' : 'הקפה עבר לארכיון. הוא נשאר בהגדרות.'); },
+  'del-coffee': async (el) => { const c = coffeeById(el.dataset.id), n = brewsOf(c.id).length; if (!(await sheet({ title: `למחוק את ${c.name}?`, body: n ? `${say.count(n, 'תימחק גם חליטה אחת', 'חליטות יימחקו איתו')}. אפשר להעביר לארכיון במקום.` : '', buttons: [{ label: 'מחיקה', value: true, style: 'danger' }, { label: 'ביטול', style: 'quiet' }] }))) return; writes += 1; await store.removeCoffee(c.id).catch(failure(DELETE_FAILED)); await load(); draft = null; leaveTo('#/'); toast('הקפה נמחק'); },
   'reset-grinder': async (el) => { const o = { ...S.settings.grinderOverrides }; delete o[el.dataset.id]; await saveSettings({ grinderOverrides: o }); draft = null; leaveTo('#/settings'); },
   'del-grinder': async (el) => { const id = el.dataset.id; if (S.brews.some((b) => b.grinderId === id)) { toast('יש חליטות עם המטחנה הזו, ולכן אי אפשר למחוק אותה'); return; } await saveSettings({ customGrinders: S.settings.customGrinders.filter((g) => g.id !== id), grinderId: S.settings.grinderId === id ? null : S.settings.grinderId }); draft = null; leaveTo('#/settings'); },
   export: async () => {
@@ -679,7 +693,7 @@ const forms = {
     const bag = !isNew && isNextBag(brewsOf(old.id), v.roastDate);
     await persist({ coffees: [{ ...(bag ? stopExploring(old, Date.now()) : old), ...v, ...(lockedBrew && { locked: { ...old.locked, ageDays: lockedBrew.ageDays } }) }], brews });
     if (isNew) await saveSettings({ coffeeId: old.id });
-    draft = null; leaveTo(isNew ? '#/' : '#/settings');
+    draft = null; leaveTo(isNew ? '#/' : `#/coffee/${id}`);
   },
   thresholds: async (f) => {
     const t = Object.fromEntries([...new FormData(f)].map(([k, x]) => [k, Number(x)]));
