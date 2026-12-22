@@ -1,4 +1,4 @@
-# V60
+# Coffee Time
 
 A Hebrew (RTL) iPhone web app for V60 coffee. It gives a recipe, guides the brew with a timer, asks how the cup tasted and changes one thing at a time until it is right. No server, no accounts: everything is stored on the phone.
 

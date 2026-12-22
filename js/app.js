@@ -228,7 +228,7 @@ function brewScreen() {
   }
   const edited = s && changedVars(s.core, draft.core, g).length > 0;
   const target = s && targetOf(coffee, draft.core, edited ? 'edited' : s.mode);
-  return html`${header('V60', { gear: true })}<main>
+  return html`${header('Coffee Time', { gear: true })}<main>
     ${pending && html`<a class="banner" href="#/taste/${pending.id}"><b>החליטה האחרונה מחכה לדירוג</b><span dir="auto">${coffeeById(pending.coffeeId)?.name}</span></a>`}
     ${cooling && html`<a class="banner soft" href="#/cool/${cooling.id}"><b>הקפה התקרר? אפשר לדרג שוב</b><span dir="auto">${coffeeById(cooling.coffeeId)?.name}</span></a>`}
     ${S.update && html`<button class="banner soft" data-act="update"><b>יש גרסה חדשה</b><span>לגעת כדי לעדכן. הנתונים נשמרים.</span></button>`}
@@ -608,7 +608,7 @@ const actions = {
   'reset-grinder': async (el) => { const o = { ...S.settings.grinderOverrides }; delete o[el.dataset.id]; await saveSettings({ grinderOverrides: o }); draft = null; leaveTo('#/settings'); },
   'del-grinder': async (el) => { const id = el.dataset.id; if (S.brews.some((b) => b.grinderId === id)) { toast('יש חליטות עם המטחנה הזו, ולכן אי אפשר למחוק אותה'); return; } await saveSettings({ customGrinders: S.settings.customGrinders.filter((g) => g.id !== id), grinderId: S.settings.grinderId === id ? null : S.settings.grinderId }); draft = null; leaveTo('#/settings'); },
   export: async () => {
-    const now = new Date(), name = `v60-backup-${isoDay(now)}.json`;
+    const now = new Date(), name = `coffee-time-backup-${isoDay(now)}.json`;
     const data = JSON.stringify(makeBackup({ coffees: S.coffees, brews: S.brews, settings: S.settings }, now), null, 1);
     // Never hand out a file that could not be restored without saying so.
     try { parseBackup(data); } catch (e) { console.error(e); toast('יש חליטה עם ערך לא תקין, ולכן אי אפשר יהיה לשחזר את הגיבוי. כדאי לתקן אותה קודם.'); return; }
