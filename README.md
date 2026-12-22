@@ -34,8 +34,12 @@ Push to `main`. The app shows "יש גרסה חדשה" the next time it is opene
 - Compared with the previous recipe, a taste change under 3 points or a score change under 1 is noise. The app then asks for a repeat before changing anything.
 - Brews of the same recipe are averaged. Only brews with the same grinder, paper and roughly the same dose are compared.
 - If one thing improved and another got worse, the score decides after a repeat.
-- If a change did not help, the next suggestion starts from the best recipe so far and changes a different variable.
-- A score of 8 or more with everything "just right" is saved as "המתכון שלי", and suggestions stop until you ask.
+- If a change went from one side to the other (too sour before, flat or bitter after), it went too far. That is a large effect, not noise. The next suggestion is a value between the two, or a different variable if the grinder has no setting between them.
+- If a change made the cup worse, the next suggestion starts from the best recipe so far and changes a different variable. "Best" is the highest average score.
+- If a repeat shows that a change made no clear difference, the next suggestion starts from whichever of the two scored higher (a tie: the newer) and changes a different variable.
+- A recipe that was already brewed is never suggested again as a new change.
+- A finish time before the last pour, or more than about twice the target, means "finish" was pressed by mistake or forgotten. It is not used; the rating screen says so and takes the real time. A clogged brew still counts as slow.
+- A score of 8 or more with everything "just right" is saved as "המתכון שלי" with the exact pour times that were brewed, and suggestions stop until you ask.
 
 | Diagnosis | First change |
 |---|---|
@@ -43,7 +47,7 @@ Push to `main`. The app shows "יש גרסה חדשה" the next time it is opene
 | Over-extracted | Coarser grind; cooler water if the brew was fast or the bitterness is roasty |
 | Uneven | Fewer pours; longer bloom if the beans are still resting |
 | Balanced but lacking sweetness | Smaller first pour after the bloom, larger second, same total water |
-| Too weak / too strong | Less / more water for the same coffee |
+| Too weak / too strong | Less / more water for the same coffee; then grind, then further with the water |
 | Flat | Cooler water |
 
 The starting recipes, filter flow and thresholds are rules of thumb, not measured standards.

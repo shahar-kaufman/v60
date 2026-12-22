@@ -2,8 +2,8 @@
 // so correcting an old brew (for example its real grind) changes the next suggestion too.
 //
 // Taste values run from -10 (too little) through 0 (just right) to +10 (too much).
-import { applyChange, changedVars, doseDiffers, VALUE_KEY } from './recipe.js';
-import { mapGrind, grindStep } from './grinders.js';
+import { applyChange, between, changedVars, doseDiffers, measuredTime, schedule, VALUE_KEY } from './recipe.js';
+import { mapGrind } from './grinders.js';
 import { agesFarApart, DEFAULT_THRESHOLDS } from './freshness.js';
 
 export const DEAD_ZONE = 2;     // |value| up to this counts as "just right"
@@ -46,8 +46,8 @@ const totalDefect = (t) => ATTRS.reduce((s, k) => s + excess(t[k]), 0);
 
 /** Seconds outside the target window: negative = fast, positive = slow, null = not measured. */
 export function timeDeviation(brew) {
-  const s = brew.actualTime;
-  if (s == null || !brew.target) return null;
+  const s = measuredTime(brew);
+  if (s == null) return null;
   if (s < brew.target.min) return s - brew.target.min;
   if (s > brew.target.max) return s - brew.target.max;
   return 0;
@@ -81,7 +81,8 @@ export function diagnose({ taste: t, timeDev = null, answers = {}, tags = [], ro
   const time = timeState(timeDev);
   const harshV = Math.max(t.bitterness, t.dryness);
   const sour = t.acidity > DEAD_ZONE, harsh = harshV > DEAD_ZONE;
-  const lowSweet = t.sweetness < -DEAD_ZONE, thin = t.body < -DEAD_ZONE, heavy = t.body > DEAD_ZONE;
+  const lowSweet = t.sweetness < -DEAD_ZONE;
+  let thin = t.body < -DEAD_ZONE, heavy = t.body > DEAD_ZONE;
   const flat = t.acidity < -DEAD_ZONE, cloying = t.sweetness > DEAD_ZONE;
 
   const evidence = [];
@@ -105,6 +106,9 @@ export function diagnose({ taste: t, timeDev = null, answers = {}, tags = [], ro
   const answerTo = (q) => answers[q] || tags.map((tag) => TAG_ANSWERS[q][tag]).find(Boolean) || null;
   const timeBonus = (good, bad) => (time === good ? 1 : time === bad ? -1 : 0);
   const harshKeys = ['bitterness', 'dryness'].filter((k) => t[k] > DEAD_ZONE);
+  // Beside a much bigger flaw, a slightly thin or heavy body waits its turn.
+  if (Math.max(-t.acidity, Math.abs(t.sweetness)) - Math.abs(t.body) >= TASTE_NOISE) thin = heavy = false;
+  const alone = !lowSweet && !flat && !cloying;
 
   if (sour && harsh && Math.abs(t.acidity - harshV) < 5) {
     return done('uneven', Math.min(t.acidity, harshV) >= 5 ? 3 : 2, ['acidity', ...harshKeys]);
@@ -154,8 +158,8 @@ export function diagnose({ taste: t, timeDev = null, answers = {}, tags = [], ro
   }
 
   // Body that agrees with the clock points to the grind; otherwise it is plain strength.
-  if (thin) return time === 'fast' ? done('under', 2, ['body']) : done('weak', time === 'ok' ? 3 : 2, ['body']);
-  if (heavy) return time === 'slow' ? done('over', 2, ['body']) : done('strong', time === 'ok' ? 3 : 2, ['body']);
+  if (thin) return time === 'fast' ? done('under', 2, ['body']) : done('weak', time === 'ok' && alone ? 3 : 2, ['body']);
+  if (heavy) return time === 'slow' ? done('over', 2, ['body']) : done('strong', time === 'ok' && alone ? 3 : 2, ['body']);
   if (flat) return done('flat', 2, ['acidity']);
   if (cloying) return done('cloying', 1, ['sweetness']);
 
@@ -201,9 +205,9 @@ export function options(diag, { roast, core, resting }) {
     case 'bright':
       return [o('split', 1, 'splitTamesAcid'), o('grind', -1, 'nextBest'), o('temp', 1, 'nextBest')];
     case 'weak':
-      return [o('ratio', -1, 'ratioDirect'), o('grind', -1, 'nextBest')];
+      return [o('ratio', -1, 'ratioDirect'), o('grind', -1, 'grindForBody')];
     case 'strong':
-      return [o('ratio', 1, 'ratioDirect'), o('grind', 1, 'nextBest')];
+      return [o('ratio', 1, 'ratioDirect'), o('grind', 1, 'grindForBody')];
     case 'flat':
       if (time === 'fast') return [o('split', -1, 'fastSoSplit'), o('temp', -1, 'nextBest')];
       if (time === 'slow') return [o('grind', 1, 'slowSoCoarser'), o('temp', -1, 'nextBest'), o('split', -1, 'nextBest')];
@@ -244,39 +248,63 @@ export function groupBrews(brews, grinder) {
 
 const diagnoseGroup = (g, roast) => diagnose({ taste: g.taste, timeDev: g.timeDev, answers: g.answers, tags: g.tags, roast });
 
+// The two ends of each slider that count as flaws, by their evidence code.
+const ENDS = { acidity: ['flat', 'sour'], sweetness: ['lowSweet', 'cloying'], body: ['thin', 'heavy'] };
+
+/**
+ * Did the cup go past "just right" to the opposite flaw? That is a big effect, however similar the distances are.
+ * Returns both flaws and `share`: how far back towards `ref` "just right" probably is. Null when nothing was crossed.
+ */
+export function crossing(ref, cur, refDiag, curDiag) {
+  const a = ref.taste, b = cur.taste, harsh = (t) => Math.max(t.bitterness, t.dryness);
+  const harshCode = (t) => (t.bitterness >= t.dryness ? 'bitter' : 'dry');
+  const result = (from, to, x, y) => ({ from, to, share: Math.abs(y) / (Math.abs(x) + Math.abs(y)) });
+  const k = [...refDiag.key].sort((x, y) => Math.abs(a[y]) - Math.abs(a[x]))[0];
+  if (ENDS[k] && Math.abs(a[k]) > DEAD_ZONE && Math.abs(b[k]) > DEAD_ZONE && Math.sign(a[k]) !== Math.sign(b[k])) {
+    return result(ENDS[k][+(a[k] > 0)], ENDS[k][+(b[k] > 0)], a[k], b[k]);
+  }
+  if (refDiag.kind === 'under' && a.acidity > DEAD_ZONE && curDiag.kind === 'over' && b.acidity <= DEAD_ZONE && harsh(b) > DEAD_ZONE) return result('sour', harshCode(b), a.acidity, harsh(b));
+  if (refDiag.kind === 'over' && harsh(a) > DEAD_ZONE && curDiag.kind === 'under' && harsh(b) <= DEAD_ZONE && b.acidity > DEAD_ZONE) return result(harshCode(a), 'sour', harsh(a), b.acidity);
+  return null;
+}
+
 /**
  * Did `cur` improve on `ref`? Small differences are noise ('inconclusive').
  * When one thing improved and another got worse the first cup is 'inconclusive' too;
  * after a repeat the overall score decides.
  */
-export function evaluate(ref, cur, refDiag) {
+export function evaluate(ref, cur, refDiag, curDiag) {
   const dScore = cur.taste.score - ref.taste.score;
   let keyGain = 0;
   let otherWorse = null;
   for (const k of ATTRS) {
-    // Overshooting (too sour -> not acidic enough) is measured by distance from "just right".
-    const change = Math.abs(ref.taste[k]) - Math.abs(cur.taste[k]);
+    const change = Math.abs(ref.taste[k]) - Math.abs(cur.taste[k]); // distance from "just right"
     if (refDiag.key.includes(k)) keyGain += change;
     else if (change <= -TASTE_NOISE && excess(cur.taste[k]) > 0) otherWorse = k;
   }
   if (refDiag.key.length) keyGain /= refDiag.key.length;
+  const crossed = crossing(ref, cur, refDiag, curDiag);
   const scoreUp = dScore >= SCORE_NOISE, scoreDown = dScore <= -SCORE_NOISE;
   const better = keyGain >= TASTE_NOISE || scoreUp;
   const worse = keyGain <= -TASTE_NOISE || scoreDown || !!otherWorse;
-  const mixed = better && worse && dScore > -2;
+  // A cup that scored a little higher is not "worse" because of one slider.
+  const mixed = worse && (better ? dScore > -2 : dScore > 0);
   let outcome;
-  if (mixed) outcome = cur.n < 2 ? 'inconclusive' : scoreUp ? 'helped' : scoreDown ? 'worse' : 'noEffect';
+  if (mixed && cur.n < 2) outcome = 'inconclusive';
+  else if (mixed) outcome = scoreUp ? 'helped' : scoreDown || crossed ? 'worse' : 'noEffect';
   else if (worse) outcome = 'worse';
   else if (better) outcome = 'helped';
+  else if (crossed) outcome = 'worse';
   else outcome = cur.n < 2 ? 'inconclusive' : 'noEffect';
-  return { outcome, mixed, dScore, keyGain, otherWorse };
+  return { outcome, mixed, dScore, keyGain, otherWorse, crossed };
 }
 
-/** Best recipe so far. While experimenting on top of "my recipe", that recipe is the one to beat. */
-function bestGroup(groups, roast, start = null) {
-  let best = start || groups[0];
-  for (const g of groups.slice(groups.indexOf(best) + 1)) if (evaluate(best, g, diagnoseGroup(best, roast)).outcome === 'helped') best = g;
-  return best;
+/** The recipe to go on from: the highest score; when equal, the one with fewer flaws, then the newer one. */
+function bestGroup(groups) {
+  return groups.reduce((a, b) => {
+    const d = b.taste.score - a.taste.score || totalDefect(a.taste) - totalDefect(b.taste);
+    return d > 0 || (d === 0 && b.last.createdAt > a.last.createdAt) ? b : a;
+  });
 }
 
 /** The recipe group a group was derived from, or null for a fresh start. */
@@ -292,7 +320,7 @@ function testResult(group, groups, grinder, roast, thresholds) {
   const ref = referenceOf(group, groups);
   if (!ref) return null;
   const vars = changedVars(ref.core, group.core, grinder);
-  const ev = evaluate(ref, group, diagnoseGroup(ref, roast));
+  const ev = evaluate(ref, group, diagnoseGroup(ref, roast), diagnoseGroup(group, roast));
   const single = vars.length === 1;
   const v = single ? vars[0] : null;
   const from = v && ref.core[VALUE_KEY[v]], to = v && group.core[VALUE_KEY[v]];
@@ -303,8 +331,8 @@ function testResult(group, groups, grinder, roast, thresholds) {
   // Beans of a very different age could explain a weaker cup, so one cup does not rule the change out.
   if (ageGap && outcome === 'worse' && ev.dScore > -3 && group.n < 2) outcome = 'inconclusive';
   return {
-    ref, vars, variable: v, dir: v ? Math.sign(to - from) : 0, from, to, outcome, confounded: !single,
-    mixed: ev.mixed, dScore: ev.dScore, otherWorse: ev.otherWorse, refScore: ref.taste.score, score: group.taste.score,
+    ref, group, vars, variable: v, dir: v ? Math.sign(to - from) : 0, from, to, outcome, confounded: !single,
+    mixed: ev.mixed, dScore: ev.dScore, keyGain: ev.keyGain, otherWorse: ev.otherWorse, crossed: ev.crossed, refScore: ref.taste.score, score: group.taste.score,
     ageGap,
   };
 }
@@ -353,7 +381,7 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
     const latest = [...rated].sort((a, b) => a.createdAt - b.createdAt).pop();
     const pool = own.length ? own : rated.filter((b) => b.grinderId === latest.grinderId);
     const oldGrinder = own.length ? grinder : grinders(latest.grinderId);
-    const base = bestGroup(groupBrews(pool, oldGrinder || grinder), roast);
+    const base = bestGroup(groupBrews(pool, oldGrinder || grinder));
     let core = base.core;
     if (!own.length) {
       core = { ...core, grind: oldGrinder ? mapGrind(oldGrinder, grinder, core.grind) : first.core.grind };
@@ -367,8 +395,6 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
   }
 
   const groups = groupBrews(sameSetup, grinder);
-  const mine = coffee.exploring && coffee.locked && groups.find((g) => changedVars(g.core, coffee.locked.core, grinder).length === 0);
-  const best = bestGroup(groups, roast, mine || null);
   const lastBrew = [...sameSetup].sort((a, b) => a.createdAt - b.createdAt).pop();
   const current = groups.find((g) => g.brews.includes(lastBrew));
   const test = testResult(current, groups, grinder, roast, thresholds);
@@ -381,11 +407,20 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
       repeatReason: test.confounded ? 'confounded' : test.mixed ? 'mixed' : test.ageGap ? 'age' : 'noise',
     });
   }
+  // While experimenting on top of "my recipe", that recipe is the one to beat: earlier ones do not count.
+  const mine = coffee.exploring && coffee.locked && groups.find((g) => changedVars(g.core, coffee.locked.core, grinder).length === 0);
+  const best = bestGroup(mine ? groups.slice(groups.indexOf(mine)) : groups);
   if (!test && current === best && currentDiag.kind === 'unclear' && current.n < 2) {
     return out('repeat', current.core, { baseBrewId: lastBrew.id, diagnosis: currentDiag, confidence: 1, repeatReason: 'unclear' });
   }
 
-  const base = best;
+  // A change that helped is kept, unless an earlier recipe is clearly better still.
+  const helped = test?.outcome === 'helped' && best.taste.score - current.taste.score < SCORE_NOISE;
+  const known = (core) => groups.some((g) => changedVars(g.core, core, grinder).length === 0);
+  // Went too far: the right setting is between the last two, if there is one that was not tried.
+  const beaten = test && best.taste.score - Math.max(test.score, test.refScore) >= SCORE_NOISE;
+  const middle = test?.crossed && test.variable && !beaten ? between(current.core, test.variable, test.from, test.crossed.share, grinder).find((c) => !known(c)) : null;
+  const base = helped || middle ? current : best;
   let diag = diagnoseGroup(base, roast);
   // Asked for a change although the average is perfect: use the latest cup if it was off.
   if (diag.kind === 'perfect' && coffee.exploring && current === base) {
@@ -405,11 +440,19 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
   const resting = ageDays != null && ageDays < thresholds.green;
   let list = options(diag.kind === 'fine' ? { ...diag, kind: 'perfect' } : diag, { roast, core: base.core, resting });
 
-  // What already failed: on this exact recipe -> skip; earlier on the way here -> try last.
   const tests = groups.map((g) => testResult(g, groups, grinder, roast, thresholds)).filter(failed);
+  // Recipes with no clear difference between them count as one: what was tried on one is not tried again on another.
+  const alike = new Set([base]);
+  for (let n = 0; n < alike.size;) {
+    n = alike.size;
+    for (const t of tests) if (t.outcome === 'noEffect' && (alike.has(t.ref) || alike.has(t.group))) alike.add(t.ref).add(t.group);
+  }
   const matches = (o, t) => t.variable === o.variable && t.dir === o.dir;
-  list = list.filter((o) => !tests.some((t) => t.ref === base && matches(o, t)));
-  const stale = (o) => tests.some((t) => t.ref !== base && matches(o, t));
+  const spent = (o) => tests.some((t) => t.variable === o.variable && (alike.has(t.ref) || t.group === base) && (t.outcome === 'noEffect' || t.dir === o.dir));
+  const all = list;
+  // What already failed here -> skip; earlier on the way here -> try last.
+  list = list.filter((o) => !spent(o));
+  const stale = (o) => tests.some((t) => matches(o, t));
   list = [...list.filter((o) => !stale(o)), ...list.filter(stale)];
 
   // If the last change helped and the same problem remains, keep going the same way,
@@ -421,37 +464,49 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
     if (i >= 0) list = [{ ...list[i], why: 'momentum' }, ...list.slice(0, i), ...list.slice(i + 1)];
   }
 
-  const known = (core) => groups.some((g) => changedVars(g.core, core, grinder).length === 0);
-  for (const o of list) {
-    let picked = null;
-    for (const mag of o.mag >= 2 ? [2, 1] : [1]) {
-      const c = applyChange(base.core, { ...o, mag }, grinder);
-      if (c && !known(c)) { picked = c; break; }
-    }
-    // One full step lands on a recipe already tried: use half a step if the grinder allows it.
-    if (!picked && o.variable === 'grind') {
-      const step = grindStep(grinder);
-      if (step >= 2 * grinder.unit - 1e-9) {
-        const c = applyChange(base.core, { ...o, mag: 1 }, { ...grinder, step: step / 2, stepUnits: undefined });
-        if (c && !known(c)) picked = c;
-      }
-    }
-    if (!picked) continue;
+  const change = (o, core, extra = {}) => {
     const key = VALUE_KEY[o.variable];
     let confidence = diag.confidence + (base.n >= 2 ? 1 : 0) + (o.why === 'momentum' ? 1 : 0);
     confidence -= tests.filter((t) => t.ref === base).length;
     if (diag.time === 'unknown') confidence -= 1;
     if (warnings.some((w) => w.code.startsWith('age'))) confidence -= 1;
     if (diag.question || o.why === 'experiment') confidence = 1;
-    return out('change', picked, {
-      ...ctx, why: failedJustNow(test, o) ? 'afterFailure' : o.why, confidence: Math.min(3, Math.max(1, confidence)),
-      change: { variable: o.variable, dir: Math.sign(picked[key] - base.core[key]), from: base.core[key], to: picked[key] },
+    return out('change', core, {
+      ...ctx, why: o.why, confidence: Math.min(3, Math.max(1, confidence)),
+      change: { variable: o.variable, dir: Math.sign(core[key] - base.core[key]), from: base.core[key], to: core[key], kind: diag.kind }, ...extra,
     });
+  };
+  if (middle) return change({ variable: test.variable, why: 'between' }, middle);
+
+  for (const o of list) {
+    const key = VALUE_KEY[o.variable], gap = (c) => Math.abs(c[key] - base.core[key]);
+    // The nearest recipe already tried in this direction. Never jump past it; half-way to it is fine.
+    const wall = groups.filter((g) => Math.sign(g.core[key] - base.core[key]) === o.dir && changedVars(base.core, g.core, grinder).join() === o.variable).sort((a, b) => gap(a.core) - gap(b.core))[0];
+    const picks = (o.mag >= 2 ? [2, 1] : [1]).map((mag) => applyChange(base.core, { ...o, mag }, grinder)).filter((c) => c && (!wall || gap(c) < gap(wall.core)));
+    if (wall) picks.push(...between(base.core, o.variable, wall.core[key], 0.5, grinder));
+    const picked = picks.find((c) => !known(c));
+    if (picked) return change({ ...o, why: whyAfter(test, o, returnTo, beaten) }, picked);
+  }
+  // Nothing else is left: go on in a direction that made no clear difference, if it is the direct
+  // way to change strength or if it did improve things a little.
+  for (const o of all) {
+    const tried = tests.filter((t) => matches(o, t) && alike.has(t.ref));
+    const direct = o.variable === 'ratio';
+    if (!tried.length || tried.some((t) => t.outcome !== 'noEffect') || !(direct || tried.at(-1).keyGain > 0)) continue;
+    let c = applyChange(base.core, { ...o, mag: 1 }, grinder);
+    while (c && known(c)) c = applyChange(c, { ...o, mag: 1 }, grinder);
+    if (c) return change({ ...o, why: direct ? 'furtherRatio' : 'further' }, c, { confidence: 1 });
   }
   return out('exhausted', base.core, { ...ctx, confidence: 1 });
 }
 
-const failedJustNow = (test, o) => failed(test) && test.variable && test.variable !== o.variable && o.why === 'nextBest';
+/** A failed change explains the next one better than "next in line" does. */
+function whyAfter(test, o, returnTo, beaten) {
+  if (!test?.variable || test.variable === o.variable) return o.why;
+  if (test.crossed && !beaten) return 'noMiddle';
+  if (!failed(test) || o.why !== 'nextBest') return o.why;
+  return returnTo ? 'afterFailure' : test.outcome === 'noEffect' ? 'afterNoEffect' : o.why;
+}
 
 // ---------- "my recipe" ----------
 
@@ -477,11 +532,12 @@ export function updateLock(coffee, brew) {
 export const unlockIfDeleted = (coffee, brewId) => (coffee.locked?.brewId === brewId ? { ...coffee, locked: null, exploring: false } : coffee);
 
 export function lockFrom(brew, manual = false) {
-  // The time that produced the good cup becomes the target from now on.
-  const t = brew.actualTime;
+  // The time that produced the good cup becomes the target from now on; the pours stay as they were brewed.
+  const t = measuredTime(brew), base = brew.target.base || brew.target;
+  const last = t == null ? 0 : schedule(brew.actual, brew.target).steps.at(-1).at;
   return {
     core: { ...brew.actual }, brewId: brew.id, grinderId: brew.grinderId, filterId: brew.filterId, ageDays: brew.ageDays ?? null,
     score: brew.tasting ? effectiveTaste(brew.tasting).score : null,
-    target: t != null ? { min: Math.round(t - 10), max: Math.round(t + 10) } : brew.target, at: brew.createdAt, manual,
+    target: t != null ? { min: Math.max(last, Math.round(t - 10)), max: Math.round(t + 10), base: { min: base.min, max: base.max } } : brew.target, at: brew.createdAt, manual,
   };
 }

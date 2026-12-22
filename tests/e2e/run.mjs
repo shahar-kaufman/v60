@@ -51,6 +51,7 @@ async function setup(p, url, { grinder = 'comandante-c40', name = 'אתיופי�
 /** Taps a slider at a value. RTL: low end on the right. */
 async function slide(p, name, v, [min, max] = name === 'score' ? [1, 10] : [-10, 10]) {
   const t = p.locator(`[data-slider=${name}] .track`); await t.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await p.locator('.shield').waitFor({ state: 'detached' }); // a raw tap does not wait for it like click() does
   const b = await t.boundingBox();
   await p.touchscreen.tap(b.x + b.width - 22 - ((v - min) / (max - min)) * (b.width - 44), b.y + b.height / 2);
   assert.equal(Number(await p.locator(`[data-slider=${name}]`).getAttribute('data-value')), v, `${name} slider`);
@@ -178,6 +179,39 @@ const scenarios = {
     await p.goto(url); await act(p, 'del-brew').click(); await p.getByRole('button', { name: 'מחיקה', exact: true }).click(); await p.waitForURL(/#\/history/); await home(); assert.equal(await p.locator('.advice.locked').count(), 0);
     // Sound comes back after a restart in the middle of a brew.
     await act(p, 'start').click(); await p.locator('#timer').waitFor(); await p.reload(); await p.locator('#sound').waitFor(); await w.shot('1-sound'); await act(p, 'sound').click(); await p.clock.resume(); await p.locator('#sound').waitFor({ state: 'hidden' });
+    return w;
+  },
+  async mistakes() { // found by the QA pass: double taps, two windows, failed restore, abandoned edits, forgotten finish
+    const w = await world('mistakes'), p = await w.open(); await setup(p, w.url); const count = (n) => p.waitForFunction((k) => document.querySelectorAll('.row').length === k, n);
+    const twice = async (loc) => { await loc.evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.locator('.shield').waitFor({ state: 'detached' }); const b = await loc.boundingBox(); for (let i = 0; i < 2; i++) { await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await p.waitForTimeout(150); } };
+    const val = (k) => p.locator(`[data-slider=${k}]`).getAttribute('data-value'), pours = () => p.locator('.pours').innerText();
+    // A double tap never acts on what just appeared: the follow-up question, the result screen, the delete confirmation.
+    await act(p, 'skip-timer').click(); await slide(p, 'score', 7);
+    await twice(act(p, 'save-taste')); await p.locator('dialog.sheet').waitFor(); await p.getByRole('button', { name: 'לא ברור לי' }).click(); await p.waitForURL(/#\/brew\//); const url = p.url();
+    await twice(act(p, 'del-brew')); await p.locator('dialog.sheet').waitFor(); await p.keyboard.press('Escape'); await p.locator('dialog').waitFor({ state: 'detached' });
+    // With a keyboard the shield is not in the way, and pressing Enter twice cancels.
+    await act(p, 'del-brew').focus(); await p.keyboard.press('Enter'); await p.locator('dialog.sheet').waitFor(); await p.keyboard.press('Enter'); await p.locator('dialog').waitFor({ state: 'detached' }); assert.equal(p.url(), url);
+    // Quick taps on a stepper all count.
+    await p.goto(`${w.url}#/`); const plus = p.locator('[data-name=dose][data-dir="1"]'); await plus.waitFor(); await p.waitForTimeout(600); const box = await plus.boundingBox();
+    for (let i = 0; i < 6; i++) await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2); await p.getByText('18 ג׳', { exact: true }).waitFor();
+    // An abandoned correction of a saved rating is forgotten.
+    await p.goto(url); await p.getByText('תיקון הפרטים').click(); await slide(p, 'acidity', -9); await p.locator('header a.icon').click(); await p.getByText('תיקון הפרטים').click(); await p.locator('.taste').waitFor(); assert.equal(await val('acidity'), '0');
+    // A restore that fails half-way leaves everything as it was.
+    const dl = p.goto(`${w.url}#/settings`).then(() => p.waitForEvent('download')); await act(p, 'export').click(); const file = join(w.site, 'm.json'); await (await dl).saveAs(file); await p.getByText('גיבוי אחרון').waitFor();
+    await p.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...a) { if (this.name === 'brews') { IDBObjectStore.prototype.put = put; throw new RangeError('simulated'); } return put.apply(this, a); }; });
+    await p.setInputFiles('#file', file); await p.getByRole('button', { name: 'שחזור והחלפה' }).click(); await p.getByText('השחזור נכשל').waitFor(); await p.reload(); await p.goto(`${w.url}#/history`); await count(1);
+    // Two windows: neither undoes what the other saved, and both show it.
+    const q = await w.ctx.newPage(); await q.goto(`${w.url}#/settings`); await q.locator('[data-change=grinder]').selectOption('1z-kultra'); await q.locator('.ginfo a[href="#/grinder/1z-kultra"]').waitFor(); await p.goto(`${w.url}#/`); await p.locator('.dial', { hasText: 'K-Ultra' }).waitFor();
+    await p.locator('[data-name=dose][data-dir="-1"]').click(); await p.getByText('17.5 ג׳', { exact: true }).waitFor(); await q.reload(); assert.equal(await q.locator('[data-change=grinder]').inputValue(), '1z-kultra'); await q.close();
+    // "Finish" pressed much too late: the time is not used, and the real one can be typed.
+    await p.clock.install(); await act(p, 'start').click(); await p.locator('#timer').waitFor(); await p.clock.fastForward(900e3); await p.clock.runFor(500); await act(p, 'stop').click(); await p.locator('.taste .note.warn').waitFor(); await p.clock.resume(); await w.shot('1-forgot');
+    assert.match(await p.locator('[data-stepper=time] .val').innerText(), /לא נמדד/); p.once('dialog', (d) => d.accept('99:00')); await p.locator('[data-stepper=time] .val').click(); await p.getByText('צריך להקליד זמן').waitFor();
+    p.once('dialog', (d) => d.accept('3:55')); await p.locator('[data-stepper=time] .val').click(); await p.getByText('3:55', { exact: true }).waitFor();
+    // "My recipe" shows the pours that were brewed, even after a slower finish.
+    await rate(p, { score: 9 }); await p.locator('.advice.locked').waitFor(); const was = await pours(); await p.goto(`${w.url}#/`); await p.locator('.advice.locked').waitFor(); assert.equal(await pours(), was);
+    // A long link in the notes wraps; "back" after deleting a coffee does not get stuck.
+    await p.goto(`${w.url}#/history`); await p.locator('.row').first().click(); await p.getByText('תיקון הפרטים').click(); await p.locator('[data-input=notes]').fill(`https://example.com/${'a'.repeat(200)}`); await act(p, 'save-taste').click(); await p.waitForURL(/#\/brew\//); await p.locator('.advice').first().waitFor(); await noOverflow(p, 'long link');
+    await p.goto(`${w.url}#/settings`); await p.locator('.row').first().click(); await act(p, 'del-coffee').click(); await p.getByRole('button', { name: 'מחיקה', exact: true }).click(); await p.getByText('הקפה נמחק').waitFor(); await p.goBack(); await p.goBack(); assert.doesNotMatch(p.url(), /#\/coffee\//);
     return w;
   },
   async small() { // smallest supported iPhone, dark mode, every grinder in the list

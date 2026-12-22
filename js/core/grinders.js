@@ -78,7 +78,7 @@ export const GRINDERS = [
   {
     id: 'kingrinder-p2', name: 'KINGrinder P1 / P2', type: 'hand', kind: 'clicks', unit: 1,
     min: 30, max: 50, stepUnits: 2, status: 'estimate', sources: [],
-    note: 'הטווח הופיע בתוצאת חיפוש בשם היצרן, אבל המסמך עצמו לא נקרא.',
+    note: 'הטווח לא אומת מול מסמך של היצרן. כדאי להשוות למדריך שמצורף למטחנה.',
   },
   {
     id: 'hario-skerton-pro', name: 'Hario Skerton Pro / Mini Slim Pro', type: 'hand', kind: 'clicks', unit: 1,
@@ -127,7 +127,7 @@ export const GRINDERS = [
   {
     id: 'fellow-ode-2', name: 'Fellow Ode Gen 2', type: 'electric', kind: 'stepped', unit: 1 / 3, notation: 'thirds', dialMin: 1, dialMax: 11,
     min: 4, max: 7, start: 5, stepUnits: 1, status: 'estimate', sources: [],
-    note: 'לא הצלחתי לפתוח את המדריך של Fellow. 5.1 ו־5.2 הן שתי הנקישות שבין 5 ל־6. כדאי להשוות למדריך שמצורף למטחנה.',
+    note: 'הטווח לא אומת מול המדריך של Fellow. 5.1 ו־5.2 הן שתי הנקישות שבין 5 ל־6. כדאי להשוות למדריך שמצורף למטחנה.',
   },
   {
     id: 'fellow-opus', name: 'Fellow Opus', type: 'electric', kind: 'stepped', unit: 0.25, dialMin: 1, dialMax: 11,
@@ -143,12 +143,12 @@ export const GRINDERS = [
   {
     id: 'wilfa-uniform', name: 'Wilfa Uniform', type: 'electric', kind: 'stepped', unit: 1, dialMin: 1, dialMax: 41,
     min: 20, max: 28, start: 23, stepUnits: 1, status: 'estimate', sources: [],
-    note: 'מבוסס על תקצירי חיפוש של Square Mile, לא על מסמך של היצרן.',
+    note: 'מבוסס על מידע של Square Mile, לא על מסמך של היצרן, ולא אומת.',
   },
   {
     id: 'oxo-brew', name: 'OXO Brew Conical Burr', type: 'electric', kind: 'stepped', unit: 0.5, dialMin: 1, dialMax: 15,
     min: 6, max: 10, stepUnits: 1, status: 'estimate', sources: [],
-    note: 'הטווח הופיע בתקציר חיפוש של מדריך OXO, אבל המסמך עצמו לא נקרא.',
+    note: 'הטווח לא אומת מול מדריך OXO. כדאי להשוות למדריך שמצורף למטחנה.',
   },
 ];
 
@@ -166,12 +166,15 @@ export function snapGrind(g, value) {
   return clean(Math.round(value / g.unit) * g.unit);
 }
 
+/** A step bigger than half the V60 range is a typing slip (20 instead of 2). */
+const maxStep = (g) => Math.max(g.unit, clean(Math.floor((g.max - g.min) / 2 / g.unit + 1e-6) * g.unit));
+
 /** Size of one recommended change, in the grinder's units; always a multiple of its real adjustment. */
 export function grindStep(g, big = false) {
   let units;
   if (!(g.step > 0) && !g.stepUnits && g.micron > 0) units = Math.round((big ? BIG_STEP_MICRONS : TARGET_STEP_MICRONS) / g.micron);
   else {
-    units = Math.max(1, g.step > 0 ? Math.round(g.step / g.unit) : g.stepUnits || Math.round((g.max - g.min) / 5 / g.unit));
+    units = Math.max(1, g.step > 0 ? Math.round(Math.min(g.step, maxStep(g)) / g.unit) : g.stepUnits || Math.round((g.max - g.min) / 5 / g.unit));
     // Double for a strong flaw, unless one step is already a big part of the V60 range.
     if (big && (units * g.unit) / (g.max - g.min) < 0.15) units *= 2;
   }
@@ -220,8 +223,8 @@ export function formatGrind(g, value) {
     const rest = units - whole * 3;
     return rest ? `${whole}.${rest}` : `${whole}`;
   }
-  const decimals = Math.min(3, (String(clean(g.unit)).split('.')[1] || '').length);
-  return Number(value).toFixed(decimals);
+  const decimals = (String(clean(g.unit)).split('.')[1] || '').length;
+  return decimals > 3 ? String(Number(Number(value).toFixed(3))) : Number(value).toFixed(decimals);
 }
 
 /** What the user may enter as "the grind I used": anything on the dial, but not a typing slip. */
@@ -256,6 +259,7 @@ export function validateGrinder(g) {
   if (g.max <= g.min) return 'הקצה הגס צריך להיות גדול מהקצה הדק';
   if (g.unit > g.max - g.min) return 'הכוונון הקטן ביותר גדול מכל הטווח';
   if (g.step != null && !(g.step > 0)) return 'גודל הצעד צריך להיות גדול מאפס';
+  if (g.step > maxStep(g) + 1e-6) return `גודל השינוי גדול מדי לטווח הזה. אפשר עד ${maxStep(g)}`;
   return null;
 }
 

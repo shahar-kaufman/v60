@@ -62,7 +62,7 @@ test('manual "my recipe" follows a corrected grind; a deleted brew unlocks', () 
   assert.equal(unlockIfDeleted(c, b.id).locked, null); assert.equal(unlockIfDeleted(c, 'other'), c);
 });
 test('going back to an earlier recipe says what to set back', () => {
-  const lab = new Lab(); const a = lab.brew(SOUR), b = lab.brew({ bitterness: 7, dryness: 5, score: 3 }); const s = lab.next();
+  const lab = new Lab(); const a = lab.brew(SOUR), b = lab.brew({ ...SOUR, bitterness: 7, dryness: 5, score: 3 }); const s = lab.next();
   assert.deepEqual(s.returnTo.diffs, [{ variable: 'grind', from: b.actual.grind, to: a.actual.grind }]);
   assert.ok(returnText(s.returnTo, C40).includes(`טחינה ${b.actual.grind} ← ${a.actual.grind}`));
 });
