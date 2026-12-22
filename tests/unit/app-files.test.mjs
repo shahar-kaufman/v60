@@ -58,3 +58,7 @@ test('every icon and opening image that is linked exists, in the size it is link
   assert.deepEqual(size(/apple-touch-icon" href="(.+?)"/.exec(page)[1]), [180, 180]);
   for (const i of JSON.parse(readFileSync(new URL('manifest.webmanifest', root), 'utf8')).icons) assert.equal(size(i.src).join('x'), i.sizes);
 });
+test('the app has one name everywhere the phone shows it', async () => {
+  const { readFileSync } = await import('node:fs'), read = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'), m = JSON.parse(read('manifest.webmanifest'));
+  assert.deepEqual([m.name, m.short_name, /<title>(.+?)</.exec(read('index.html'))[1], /web-app-title" content="(.+?)"/.exec(read('index.html'))[1]], Array(4).fill('Coffee Time'));
+});
