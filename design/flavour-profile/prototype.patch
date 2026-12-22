@@ -1,0 +1,456 @@
+diff -ru design/orig/css/app.css design/app/css/app.css
+--- design/orig/css/app.css	2026-12-22 17:49:31.000000000 +0000
++++ design/app/css/app.css	2026-12-22 18:17:15.390543717 +0000
+@@ -138,3 +138,17 @@
+ .shield { position: fixed; z-index: 30; touch-action: manipulation; }
+ .toast { position: fixed; inset-inline: 16px; bottom: calc(76px + var(--safe-b)); z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 588px; margin: 0 auto; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--edge); background: var(--fill); color: var(--ink); box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+ .sheet { width: 100%; max-width: 620px; margin: auto auto 0; border: 0; border-radius: 24px 24px 0 0; padding: 24px 18px calc(20px + var(--safe-b)); background: var(--card); color: var(--ink); } .sheet p { margin-top: 8px; color: var(--soft); } .sheet .stack { margin-top: 18px; } .sheet .btn { min-height: 60px; } .sheet .btn:not(.danger, .quiet) { background: var(--tint); color: var(--ink); } .sheet::backdrop { background: rgb(0 0 0 / .45); }
++
++/* flavour profile */
++.profile { width: 100%; max-width: 300px; height: auto; margin: 0 auto; display: block; }
++.profile .ring { stroke: var(--line); stroke-width: 1; }
++.profile .aim { fill: var(--mark); fill-opacity: .22; stroke: var(--mark); stroke-width: 2; stroke-dasharray: 5 4; }
++.profile .cup { stroke: var(--ink); stroke-width: 2; }
++.profile circle { fill: var(--ink); stroke: var(--card); stroke-width: 2; } .profile circle.ok { fill: var(--good); }
++.profile text { fill: var(--ink); stroke: none; font-size: 15px; font-weight: 600; text-anchor: middle; }
++.phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
++.key { display: flex; justify-content: center; gap: 22px; font-size: .92rem; } .key span { display: flex; align-items: center; gap: 8px; }
++.key i { width: 22px; height: 12px; border: 2px dashed var(--mark); background: color-mix(in srgb, var(--mark) 22%, transparent); } .key i.line { height: 0; border: 0; border-top: 2px solid var(--ink); background: none; }
++.gap { text-align: center; font-weight: 650; }
++.sheet .seg span { min-height: 48px; } .sheet .seg input:checked + span { background: var(--accent); }
++.two { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; } .two dt { color: var(--soft); }
+diff -ru design/orig/js/app.js design/app/js/app.js
+--- design/orig/js/app.js	2026-12-22 17:49:31.000000000 +0000
++++ design/app/js/app.js	2026-12-22 18:18:45.262629655 +0000
+@@ -1,12 +1,13 @@
+ import * as store from './store.js';
+-import { html, ltr, text, $, toast, sheet, shield, slider, bindSliders, stepper, ICON } from './ui.js';
++import { html, ltr, text, $, toast, sheet, shield, slider, bindSliders, stepper, polygon, ICON } from './ui.js';
+ import * as device from './device.js';
+ import { GRINDERS, KIND_LABEL, resolveGrinder, formatGrind, parseGrind, snapGrind, unitWord, grindStep, grindBounds, grindEntryLimits, validateGrinder } from './core/grinders.js';
+ import { FILTERS, FLOW, resolveFilter } from './core/filters.js';
+ import { DEFAULT_THRESHOLDS, ageInDays, freshness, validThresholds, correctedAges } from './core/freshness.js';
+ import { ROASTS, LIMITS, SPLIT_LABEL, firstRecipe, calibration, strengthHabit, usualDose, doseDiffers, schedule, targetTime, shiftTarget, timeLimits, measuredTime, waterOf, changedVars, mmss } from './core/recipe.js';
+-import { ATTRS, DEAD_ZONE, suggest, diagnoseBrew, isRated, effectiveTaste, updateLock, unlockIfDeleted, isPerfect, startExploring, stopExploring, lockByHand, newBag } from './core/engine.js';
++import { ATTRS, DEAD_ZONE, suggest, diagnoseBrew, isRated, effectiveTaste, updateLock, unlockIfDeleted, isPerfect, startExploring, stopExploring, lockByHand, newBag, onGoal, setGoal } from './core/engine.js';
+ import * as say from './core/explain.js';
++import { GOAL_AXES, target as profileOf, cupLevels, goalMoves } from './core/profile.js';
+ import { buildSummary } from './core/summary.js';
+ import { makeBackup, parseBackup } from './core/backup.js';
+ import { BAG_PROMPT, parseBag, sameCoffee, bagDetails, isNextBag } from './core/bag.js';
+@@ -108,10 +109,10 @@
+ }
+ 
+ // ---------- shared pieces ----------
+-const header = (title, { back, gear } = {}) => html`<header class="top">
+-  ${back ? html`<a class="icon" href="${back}" aria-label="חזרה">${ICON.back}</a>` : html`<span class="icon"></span>`}
++const header = (title, { back, gear, info, edit } = {}) => html`<header class="top">
++  ${back ? html`<a class="icon" href="${back}" aria-label="חזרה">${ICON.back}</a>` : info ? html`<a class="icon" href="${info}" aria-label="פרטי הקפה">${ICON.lines}</a>` : html`<span class="icon"></span>`}
+   <h1 dir="auto">${title}</h1>
+-  ${gear ? html`<a class="icon" href="#/settings" aria-label="הגדרות">${ICON.gear}</a>` : html`<span class="icon"></span>`}
++  ${gear ? html`<a class="icon" href="#/settings" aria-label="הגדרות">${ICON.gear}</a>` : edit ? html`<a class="icon" href="${edit}" aria-label="עריכת הקפה">${ICON.pencil}</a>` : html`<span class="icon"></span>`}
+ </header>`;
+ const tabs = (on) => html`<nav class="tabs"><a href="#/" class="${on === 'brew' ? 'on' : ''}">${ICON.cup}<span>חליטה</span></a><a href="#/history" class="${on === 'history' ? 'on' : ''}">${ICON.list}<span>היסטוריה</span></a></nav>`;
+ const badge = (f) => html`<span class="badge ${f.key}">${f.days != null && f.days >= 0 ? html`${say.daysText(f.days)} · ` : ''}${f.label}</span>`;
+@@ -198,11 +199,13 @@
+   if (s.mode === 'hold') return html`<section class="advice">${testBlock}<h2>אין מה לשנות</h2><p>${say.detectedText(s.diagnosis).text} כדאי להמשיך עם המתכון הזה.</p>${back}${warn}${explore}</section>`;
+   if (s.mode === 'exhausted') return html`<section class="advice">${testBlock}<h2>המתכון הטוב ביותר עד עכשיו</h2><p>כל השינויים שמתאימים לאבחון כבר נוסו. כדאי לבדוק מה שלא במתכון: מים אחרים, ניקוי המטחנה, שטיפת הנייר ויישור הקפה לפני המזיגה. אם זה לא עוזר, אפשר להעתיק סיכום ולהתייעץ עם Claude.</p>${back}${warn}${stopExploring}</section>`;
+   const d = say.detectedText(s.diagnosis), c = s.change;
++  const wish = s.toGoal?.length ? say.goalText(Object.fromEntries(s.toGoal.map((x) => [x.axis, x.dir]))) : '';
++  if (wish) Object.assign(d, { title: `לקראת היעד: ${wish}`, text: 'הכוס הייתה טובה, ואחריה היעד השתנה. גודל הצעד הוא הערכה.', evidence: [] });
+   return html`<section class="advice">${testBlock}${back}
+-    <h2>${s.returnTo ? `מה היה במתכון ההוא: ${d.title}` : d.title}</h2><p>${d.text}</p>
++    <h2>${s.returnTo && !wish ? `מה היה במתכון ההוא: ${d.title}` : d.title}</h2><p>${d.text}</p>
+     ${d.evidence.length ? html`<p class="evidence">${d.evidence.map((e) => html`<span>${e}</span>`)}</p>` : ''}
+     <div class="change"><small>מה משתנה</small><b>${say.changeTitle(c)}</b><p>${c.variable === 'split' ? `לפני כן: ${SPLIT_LABEL[c.from]}. ` : html`${ltr(say.formatValue(c.variable, c.from, g))} ← <strong>${ltr(say.formatValue(c.variable, c.to, g))}</strong>. `}${say.effectText(c)}</p></div>
+-    <p><b>למה דווקא זה?</b> ${say.whyText(s.why)}</p>
++    <p><b>למה דווקא זה?</b> ${say.whyText(wish && s.why === 'ratioDirect' ? 'ratioForGoal' : s.why)}</p>
+     ${conf(s.confidence)}${warn}
+     ${stopExploring}
+   </section>`;
+@@ -222,13 +225,13 @@
+   const most = usualDose(S.brews), usual = most != null && doseDiffers(most, dose) ? most : null;
+   if (s) {
+     // Rebuilt whenever the advice changes (a new day, a corrected brew); hand edits survive a dose change.
+-    const key = [coffee.id, coffee.exploring, g.id, S.settings.filterId, S.brews.length].join('|');
++    const key = [coffee.id, coffee.exploring, JSON.stringify(coffee.goal), g.id, S.settings.filterId, S.brews.length].join('|');
+     if (draft?.screen !== 'brew' || draft.key !== key || !draft.touched) draft = { screen: 'brew', key, core: { ...s.core }, touched: false, editing: draft?.key === key && draft.editing };
+     draft.core.dose = S.settings.dose;
+   }
+   const edited = s && changedVars(s.core, draft.core, g).length > 0;
+   const target = s && targetOf(coffee, draft.core, edited ? 'edited' : s.mode);
+-  return html`${header('Coffee Time', { gear: true })}<main>
++  return html`${header('Coffee Time', { gear: true, info: coffee && `#/info/${coffee.id}` })}<main>
+     ${pending && html`<a class="banner" href="#/taste/${pending.id}"><b>החליטה האחרונה מחכה לדירוג</b><span dir="auto">${coffeeById(pending.coffeeId)?.name}</span></a>`}
+     ${cooling && html`<a class="banner soft" href="#/cool/${cooling.id}"><b>הקפה התקרר? אפשר לדרג שוב</b><span dir="auto">${coffeeById(cooling.coffeeId)?.name}</span></a>`}
+     ${S.update && html`<button class="banner soft" data-act="update"><b>יש גרסה חדשה</b><span>לגעת כדי לעדכן. הנתונים נשמרים.</span></button>`}
+@@ -335,6 +338,7 @@
+   const chip = (k) => html`<button class="chip ${draft.tags.includes(k) ? 'on' : ''}" aria-pressed="${String(draft.tags.includes(k))}" data-act="tag" data-tag="${k}">${say.TAGS[k]}</button>`;
+   return html`${header(cool ? 'דירוג אחרי שהתקרר' : 'איך הקפה?', { back: b.tasting ? `#/brew/${id}` : '#/' })}<main class="taste">
+     <p class="sub">${c?.name}${cool ? ' · הדירוג ישוקלל עם הקודם' : ''}</p>
++    ${c?.goal && html`<p class="note">היעד בקפה הזה: ${say.goalText(c.goal)}. ״בדיוק נכון״ הוא ביחס אליו.</p>`}
+     ${first && S.brews.filter(isRated).length < 10 && html`<details><summary>מה זה כל מדד?</summary>${ATTRS.map((k) => html`<p><b>${say.ATTR_LABEL[k]}:</b> ${say.ATTR_HELP[k]}</p>`)}</details>`}
+     ${!cool && g && html`<div class="used">${grindStepper(g, draft.core, 'הטחינה שהשתמשתי בה', Math.abs((b.planned?.grind ?? draft.core.grind) - draft.core.grind) > 1e-6 ? `ההמלצה הייתה ${formatGrind(g, b.planned.grind)}` : unitWord(g))}</div>`}
+     ${odd != null && html`<div class="used"><p class="note warn">${text(`נמדדו ${mmss(odd)}, ${odd > b.target.max ? 'הרבה מעבר ליעד' : 'לפני המזיגה האחרונה'}. הזמן הזה לא נספר. אפשר לגעת במספר ולהקליד את הזמן האמיתי.`)}</p>${timeStepper}</div>`}
+@@ -355,7 +359,7 @@
+   const values = Object.fromEntries([...ATTRS, 'score'].map((k) => [k, draft.taste[k]]));
+   let next;
+   if (draft.cool) next = { ...b, tasting: { ...b.tasting, cool: values } };
+-  else next = { ...b, skipped: undefined, actual: { ...draft.core }, actualTime: draft.time, ignoredTime: draft.time == null ? b.ignoredTime : undefined, target: targetFix(b, draft.core, coffee), tasting: { ...values, tags: draft.tags, notes: draft.notes.trim(), answers: {}, cool: b.tasting?.cool, ratedAt: b.tasting?.ratedAt ?? Date.now() } };
++  else next = { ...b, skipped: undefined, actual: { ...draft.core }, actualTime: draft.time, ignoredTime: draft.time == null ? b.ignoredTime : undefined, target: targetFix(b, draft.core, coffee), tasting: { ...values, tags: draft.tags, notes: draft.notes.trim(), answers: {}, cool: b.tasting?.cool, ratedAt: b.tasting?.ratedAt ?? Date.now(), goal: b.tasting ? b.tasting.goal : coffee.goal } };
+   const q = isPerfect(next.tasting) ? null : diagnoseBrew(next, coffee.roast).question;
+   if (q && !(draft.cool && next.tasting.answers?.[q])) {
+     const Q = say.QUESTION_TEXT[q];
+@@ -456,6 +460,36 @@
+     ${!isNew && custom ? html`<button class="btn danger" data-act="del-grinder" data-id="${id}">מחיקת המטחנה</button>` : ''}</main>`;
+ }
+ 
++// ----- flavour profile -----
++const AXES = GOAL_AXES.map((k) => [k, say.ATTR_LABEL[k]]);
++function profileView(c) {
++  const last = brewsOf(c.id).find(isRated), taste = last && effectiveTaste(onGoal(last, c.goal).tasting);
++  const aim = profileOf(c), cup = taste && cupLevels(c, taste, DEAD_ZONE);
++  const off = taste && say.moreLess(Object.fromEntries(GOAL_AXES.map((k) => [k, Math.abs(taste[k]) > DEAD_ZONE ? taste[k] : 0])));
++  const words = !cup ? '' : off.length ? `לעומת היעד: ${off.join(', ')}` : 'הכוס האחרונה על היעד';
++  return html`<section class="card"><div class="phead"><h2>פרופיל טעמים</h2><span class="src estimate">הערכה</span></div>
++    ${polygon({ axes: AXES, target: aim, cup, label: `יעד, מ־1 עד 5: ${AXES.map(([k, l]) => `${l} ${aim[k]}`).join(', ')}. ${words}` })}
++    <p class="key"><span><i></i>היעד</span>${cup && html`<span><i class="line"></i>הכוס האחרונה</span>`}</p>
++    ${words && html`<p class="gap">${words}</p>`}
++    <p class="note">הצורה מוערכת לפי קלייה ${ROASTS[c.roast].label}${c.process ? html` ועיבוד <bdi>${c.process}</bdi>` : ''}.${c.goal ? ` היעד שנבחר: ${say.goalText(c.goal)}.` : ''}</p>
++    <button class="btn quiet" data-act="goal" data-id="${c.id}">שינוי היעד</button></section>`;
++}
++function infoScreen(id) {
++  const c = coffeeById(id);
++  if (!c) { leaveTo('#/'); return html``; }
++  S.draftCoffee = c;
++  const rows = [['בית קלייה', c.roaster], ['מקור', c.origin], ['עיבוד', c.process], ['קלייה', ROASTS[c.roast].label], ['תאריך קלייה', c.roastDate], ['הערות', c.notes]].filter(([, v]) => v);
++  return html`${header(c.name, { back: '#/', edit: `#/coffee/${id}` })}<main>${profileView(c)}<section class="card"><dl class="two">${rows.map(([k, v]) => html`<dt>${k}</dt><dd dir="auto">${v}</dd>`)}</dl></section></main>`;
++}
++/** One tap per axis. Resolves to a goal, null for "a small experiment instead", or undefined when dismissed. */
++function goalSheet(c, { experiment } = {}) {
++  const row = ([k, l]) => html`<fieldset class="seg"><legend>${l}</legend>${[[-1, 'פחות'], [0, 'כצפוי'], [1, 'יותר']].map(([v, t]) => html`<label><input type="radio" name="${k}" value="${v}" ${(c.goal?.[k] || 0) === v ? html`checked` : ''}><span>${t}</span></label>`)}</fieldset>`;
++  return sheet({
++    title: 'איזה טעם מחפשים בקפה הזה?', body: 'עדיף לשנות מדד אחד. המתכון ישתנה בהתאם.', extra: html`${AXES.map(row)}`,
++    buttons: [{ label: 'שמירה', run: (d) => Object.fromEntries(GOAL_AXES.map((k) => [k, +$(`input[name=${k}]:checked`, d).value])) }, ...(experiment ? [{ label: 'בלי יעד, רק ניסוי קטן', value: null, style: 'quiet' }] : [])],
++  });
++}
++
+ function coffeeScreen(id) {
+   const isNew = id === 'new', kept = isNew && keptForm();
+   const c = isNew ? { roast: 'light', ...kept?.values } : coffeeById(id);
+@@ -522,7 +556,7 @@
+ 
+ // ---------- routing ----------
+ let lastRoute = null;
+-const SCREENS = { '': brewScreen, timer: timerScreen, taste: (id) => tasteScreen(id, false), cool: (id) => tasteScreen(id, true), brew: brewDetail, history: historyScreen, settings: settingsScreen, grinder: grinderScreen, coffee: coffeeScreen };
++const SCREENS = { '': brewScreen, timer: timerScreen, taste: (id) => tasteScreen(id, false), cool: (id) => tasteScreen(id, true), brew: brewDetail, history: historyScreen, settings: settingsScreen, grinder: grinderScreen, coffee: coffeeScreen, info: infoScreen };
+ /** `quick`: redraw after a stepper tap, where the next tap on the same spot is meant. */
+ function route({ keepScroll = false, quick = false } = {}) {
+   const [, hashName = '', id] = location.hash.split('/'), name = Object.hasOwn(SCREENS, hashName) ? hashName : '';
+@@ -569,7 +603,14 @@
+   },
+   'edit-core': () => { draft.editing = true; refresh(); },
+   'reset-core': () => { draft = null; refresh(); },
+-  explore: async (el) => { const c = coffeeById(S.draftCoffee.id); await persist({ coffees: [startExploring(c, +el.dataset.since || null, Date.now())] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
++  goal: async (el) => { const c = coffeeById(el.dataset.id), goal = await goalSheet(c); if (!goal || !goalMoves(c.goal, goal)) return; await persist({ coffees: [setGoal(c, goal, Date.now())] }); draft = null; refresh(); toast('היעד נשמר. המתכון הבא הותאם אליו.'); },
++  explore: async (el) => { const c = coffeeById(S.draftCoffee.id);
++    if (!el.dataset.since) { // nothing is wrong with the cup: ask what for, instead of guessing
++      const goal = await goalSheet(c, { experiment: true });
++      if (goal === undefined) return;
++      if (goal && !goalMoves(c.goal, goal)) return; // saved without a change
++      if (goal) { await persist({ coffees: [setGoal(c, goal, Date.now())] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); return; }
++    } await persist({ coffees: [startExploring(c, +el.dataset.since || null, Date.now())] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
+   unexplore: async () => { await persist({ coffees: [stopExploring(coffeeById(S.draftCoffee.id), Date.now())] }); draft = null; refresh(); },
+   start: async () => { device.unlockAudio(); const brew = newBrew(); await persist({ kv: { active: { brew, startedAt: Date.now() + 3000 } } }); go('#/timer'); },
+   'skip-timer': async () => { const brew = newBrew(); await persist({ brews: [brew] }); go(`#/taste/${brew.id}`); },
+diff -ru design/orig/js/core/backup.js design/app/js/core/backup.js
+--- design/orig/js/core/backup.js	2026-12-22 17:49:31.000000000 +0000
++++ design/app/js/core/backup.js	2026-12-22 18:18:45.263664266 +0000
+@@ -3,6 +3,7 @@
+ import { DEFAULT_THRESHOLDS, validThresholds } from './freshness.js';
+ import { validateGrinder, KIND_LABEL } from './grinders.js';
+ import { ROASTS, LIMITS } from './recipe.js';
++import { cleanGoal } from './profile.js';
+ import { FLOW } from './filters.js';
+ 
+ export const SCHEMA = 1;
+@@ -36,6 +37,8 @@
+ function cleanCoffee(c) {
+   const out = cleanText(c, ['name', 'roaster', 'origin', 'process', 'notes', 'roastDate']);
+   for (const k of ['since', 'exploringAt']) if (c[k] != null && !num(c[k], 0, 1e14)) delete out[k];
++  if (c.goal != null) out.goal = cleanGoal(c.goal);
++  if (c.locked?.goal != null) out.locked = { ...c.locked, goal: cleanGoal(c.locked.goal) };
+   return out;
+ }
+ function cleanBrew(b0) {
+@@ -44,6 +47,7 @@
+   if (b.skipped != null && typeof b.skipped !== 'boolean') delete b.skipped;
+   if (!b.tasting) return b;
+   const t = cleanText(b.tasting, ['notes']);
++  if (t.goal != null) t.goal = cleanGoal(t.goal);
+   if (t.cool) t.cool = Object.fromEntries([...ATTRS, 'score'].map((k) => [k, t.cool[k]]));
+   if (t.tags) t.tags = t.tags.filter((x) => typeof x === 'string' && !(x in {}));
+   if (t.answers) t.answers = Object.fromEntries(Object.entries(t.answers).filter(([q, a]) => Object.hasOwn(QUESTIONS, q) && QUESTIONS[q].includes(a)));
+diff -ru design/orig/js/core/engine.js design/app/js/core/engine.js
+--- design/orig/js/core/engine.js	2026-12-22 17:49:31.000000000 +0000
++++ design/app/js/core/engine.js	2026-12-22 18:17:15.391279614 +0000
+@@ -5,6 +5,9 @@
+ import { applyChange, between, changedVars, doseDiffers, measuredTime, schedule, VALUE_KEY } from './recipe.js';
+ import { mapGrind } from './grinders.js';
+ import { agesFarApart, DEFAULT_THRESHOLDS } from './freshness.js';
++import { GOAL_STEP, goalMoves, leadOf } from './profile.js';
++
++export const FLAGS = { lead: false }; // prototype only: experiments follow the estimated shape (measured in sim.mjs, not recommended)
+ 
+ export const DEAD_ZONE = 2;     // |value| up to this counts as "just right"
+ export const TASTE_NOISE = 3;   // a taste change smaller than this is noise
+@@ -42,6 +45,19 @@
+   return [tasting, tasting.cool].filter(Boolean).every((t) => t.score >= HIGH_SCORE && allJustRight(t));
+ }
+ 
++// The follow-up question is not asked about a goal: the owner said what kind of change it is.
++const GOAL_ANSWERS = { acidity: ['sourType', 'fruity', 1], bitterness: ['bitterType', 'roasty', 1], sweetness: ['sweetType', 'clean', -1], body: ['thinType', 'watery', -1] };
++/** The brew as it stands against today's goal. Ratings are distances from the goal, so moving the goal moves them. The score is never touched. */
++export function onGoal(brew, goal) {
++  const moves = brew.tasting && goalMoves(brew.tasting.goal, goal);
++  if (!moves) return brew;
++  const shift = (t) => ({ ...t, ...Object.fromEntries(Object.entries(moves).map(([k, d]) => [k, Math.min(10, Math.max(-10, t[k] - d * GOAL_STEP))])) });
++  const tasting = shift(brew.tasting), answers = { ...brew.tasting.answers };
++  if (tasting.cool) tasting.cool = shift(tasting.cool);
++  for (const k of Object.keys(moves)) { const [q, a, side] = GOAL_ANSWERS[k]; if (Math.abs(brew.tasting[k]) <= DEAD_ZONE && Math.sign(tasting[k]) === side) answers[q] ??= a; }
++  return { ...brew, tasting: { ...tasting, answers, moves, rated: brew.tasting } };
++}
++
+ const excess = (v) => Math.max(0, Math.abs(v) - DEAD_ZONE);
+ const totalDefect = (t) => ATTRS.reduce((s, k) => s + excess(t[k]), 0);
+ 
+@@ -184,7 +200,7 @@
+ // ---------- which change to try ----------
+ 
+ /** Ordered options for a diagnosis. The first usable one is chosen; `why` explains the order. */
+-export function options(diag, { roast, core, resting }) {
++export function options(diag, { roast, core, resting, lead }) {
+   const { kind, time, severity } = diag;
+   const mag = severity === 2 && diag.confidence >= 2 ? 2 : 1;
+   const o = (variable, dir, why, m = 1) => ({ variable, dir, why, mag: m });
+@@ -216,6 +232,8 @@
+     case 'cloying':
+       return [o('split', -1, 'splitForLife'), o('temp', -1, 'nextBest')];
+     case 'perfect': case 'unclear':
++      if (FLAGS.lead && lead === 'acidity') return [o('split', -1, 'experiment'), o('temp', -1, 'experiment')];
++      if (FLAGS.lead && lead === 'body') return [o('ratio', -1, 'experiment'), o('split', 1, 'experiment')];
+       return [o('split', 1, 'experiment'), o('temp', roast === 'dark' ? -1 : 1, 'experiment')];
+     default: return [];
+   }
+@@ -237,6 +255,12 @@
+     const tastes = g.brews.map((b) => effectiveTaste(b.tasting));
+     g.taste = {};
+     for (const k of [...ATTRS, 'score']) g.taste[k] = mean(tastes.map((t) => t[k]));
++    if (g.brews.some((b) => b.tasting.moves)) {
++      // The cup without what the goal added: a flaw that was really tasted is fixed before the goal is chased.
++      const rated = g.brews.map((b, i) => (b.tasting.rated ? effectiveTaste(b.tasting.rated) : tastes[i]));
++      g.tasted = { ...g.taste };
++      for (const k of ATTRS) { const v = mean(rated.map((t) => t[k])); if (Math.abs(v) < Math.abs(g.taste[k])) g.tasted[k] = v; }
++    }
+     g.timeDev = mean(g.brews.map(timeDeviation).filter((x) => x != null));
+     g.answers = Object.assign({}, ...g.brews.map((b) => b.tasting.answers || {}));
+     g.tags = [...new Set(g.brews.flatMap((b) => b.tasting.tags || []))];
+@@ -247,7 +271,10 @@
+   return groups;
+ }
+ 
+-const diagnoseGroup = (g, roast) => diagnose({ taste: g.taste, timeDev: g.timeDev, answers: g.answers, tags: g.tags, roast });
++const diagnoseGroup = (g, roast) => {
++  const flawed = g.tasted && !allJustRight(g.tasted);
++  return diagnose({ taste: flawed ? g.tasted : g.taste, timeDev: g.timeDev, answers: g.answers, tags: g.tags, roast });
++};
+ 
+ // The two ends of each slider that count as flaws, by their evidence code.
+ const ENDS = { acidity: ['flat', 'sour'], sweetness: ['lowSweet', 'cloying'], body: ['thin', 'heavy'] };
+@@ -354,6 +381,7 @@
+ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, thresholds = DEFAULT_THRESHOLDS, first, grinders = () => null }) {
+   const roast = coffee.roast;
+   const warnings = [];
++  brews = brews.map((b) => onGoal(b, coffee.goal));
+   const out = (mode, core, extra = {}) => ({
+     mode, core: { ...core, dose }, baseBrewId: null, change: null, returnTo: null, diagnosis: null, test: null,
+     confidence: null, notes: [], why: null, repeatReason: null, warnings, ...extra,
+@@ -376,7 +404,7 @@
+   // When "my recipe" stopped working, only the cups since then show how the beans are now.
+   const every = brews.filter(isRated), recent = coffee.exploring && coffee.since ? every.filter((b) => b.createdAt >= coffee.since) : every;
+   const rated = recent.length ? recent : every;
+-  if (!rated.length) return out('first', first.core, { notes: first.notes, confidence: 1 });
++  if (!rated.length) return out('first', ...firstForGoal(first, coffee, grinder));
+ 
+   // History is only comparable on the same grinder, paper and roughly the same dose.
+   const sameSetup = rated.filter((b) => b.grinderId === grinder.id && b.filterId === filter.id && !doseDiffers(b.actual.dose, dose));
+@@ -434,7 +462,9 @@
+   // Not continuing from the latest cup: say exactly what has to be set back.
+   const back = current === base ? [] : changedVars(current.core, base.core, grinder);
+   const returnTo = back.length ? { score: base.taste.score, diffs: back.map((v) => ({ variable: v, from: current.core[VALUE_KEY[v]], to: base.core[VALUE_KEY[v]] })) } : null;
+-  const ctx = { baseBrewId: base.last.id, diagnosis: diag, test, returnTo };
++  // Flaws that exist only because the goal moved after the cup was rated.
++  const moves = base.last.tasting.moves, toGoal = moves && allJustRight(base.tasted) ? diag.key.filter((k) => moves[k]).map((axis) => ({ axis, dir: moves[axis] })) : [];
++  const ctx = { baseBrewId: base.last.id, diagnosis: diag, test, returnTo, toGoal };
+   warnAge(base.ageDays);
+   if (Math.abs(base.core.dose - dose) / dose > 0.05) warnings.push({ code: 'doseChanged', a: base.core.dose, b: dose });
+ 
+@@ -442,7 +472,7 @@
+   if (diag.kind === 'perfect' && !coffee.exploring) return out('hold', base.core, ctx);
+ 
+   const resting = ageDays != null && ageDays < thresholds.green;
+-  let list = options(diag.kind === 'fine' ? { ...diag, kind: 'perfect' } : diag, { roast, core: base.core, resting });
++  let list = options(diag.kind === 'fine' ? { ...diag, kind: 'perfect' } : diag, { roast, core: base.core, resting, lead: leadOf(coffee) });
+ 
+   const tests = groups.map((g) => testResult(g, groups, grinder, roast, thresholds)).filter(failed);
+   // Recipes with no clear difference between them count as one: what was tried on one is not tried again on another.
+@@ -474,6 +504,7 @@
+     confidence -= tests.filter((t) => t.ref === base).length;
+     if (diag.time === 'unknown') confidence -= 1;
+     if (warnings.some((w) => w.code.startsWith('age'))) confidence -= 1;
++    if (toGoal.length) confidence = Math.min(2, confidence); // how far one step is, is an estimate
+     if (diag.question || o.why === 'experiment') confidence = 1;
+     // Not "set it back" for a value that stays as it was in the latest cup because of this very change.
+     const diffs = returnTo?.diffs.filter((d) => d.variable !== o.variable || Math.abs(d.from - core[key]) > 1e-6);
+@@ -506,6 +537,16 @@
+   return out('exhausted', base.core, { ...ctx, confidence: 1 });
+ }
+ 
++/** Before the first cup: the one change the engine would make for a cup that is one step away from the goal. */
++function firstForGoal(first, coffee, grinder) {
++  const moves = goalMoves({}, coffee.goal), plain = [first.core, { notes: first.notes, confidence: 1 }];
++  if (!moves || (moves.body && first.notes.includes('strength'))) return plain;
++  const blank = { tasting: { ...Object.fromEntries(ATTRS.map((k) => [k, 0])), score: 7 } };
++  const [o] = options(diagnoseBrew({ ...onGoal(blank, coffee.goal), actual: first.core }, coffee.roast), { roast: coffee.roast, core: first.core });
++  const core = o && applyChange(first.core, { ...o, mag: 1 }, grinder);
++  return core ? [core, { notes: [...first.notes, 'goal'], confidence: 1 }] : plain;
++}
++
+ /** A failed change explains the next one better than "next in line" does. */
+ function whyAfter(test, o, returnTo, beaten) {
+   if (!test?.variable || test.variable === o.variable) return o.why;
+@@ -518,19 +559,22 @@
+ 
+ /** Returns the coffee with its locked recipe updated after `brew` was rated (or re-rated). */
+ export function updateLock(coffee, brew) {
+-  const locked = coffee.locked || null, perfect = isPerfect(brew.tasting);
++  const locked = coffee.locked || null;
++  let perfect = isPerfect(brew.tasting);
+   if (locked && locked.brewId === brew.id) {
+     // The same cup, corrected: a running experiment goes on, and `since` stays.
+     if (perfect) return { ...coffee, locked: lockFrom(brew) };
+     // Chosen by hand: keep it, but follow corrections to what was really brewed.
+     return locked.manual ? { ...coffee, locked: lockFrom(brew, true) } : { ...coffee, ...UNLOCKED };
+   }
++  perfect = isPerfect(onGoal(brew, coffee.goal).tasting);
+   if (!perfect || (locked && !coffee.exploring)) return coffee;
+   // A note or a second rating on a cup from before the experiment is not its result.
+   if (coffee.exploring && (brew.tasting.ratedAt ?? brew.createdAt) < (coffee.exploringAt ?? coffee.since ?? 0)) return coffee;
+   // An experiment that also came out perfect replaces the recipe only if it is at least as good.
+   // After a decline the old score no longer holds, so any perfect cup does.
+-  if (locked && !coffee.since && locked.score != null && effectiveTaste(brew.tasting).score < locked.score) return { ...coffee, exploring: false };
++  // Nor does it hold for a recipe that was saved for another goal.
++  if (locked && !coffee.since && !goalMoves(locked.goal, coffee.goal) && locked.score != null && effectiveTaste(brew.tasting).score < locked.score) return { ...coffee, exploring: false };
+   return { ...coffee, locked: lockFrom(brew), exploring: false, since: null };
+ }
+ const UNLOCKED = { locked: null, exploring: false, since: null };
+@@ -544,14 +588,21 @@
+   const last = t == null ? 0 : schedule(brew.actual, brew.target).steps.at(-1).at;
+   return {
+     core: { ...brew.actual }, brewId: brew.id, grinderId: brew.grinderId, filterId: brew.filterId, ageDays: brew.ageDays ?? null,
+-    score: brew.tasting ? effectiveTaste(brew.tasting).score : null,
++    score: brew.tasting ? effectiveTaste(brew.tasting).score : null, goal: brew.tasting?.goal,
+     target: t != null ? { min: Math.max(last, Math.round(t - 10)), max: Math.round(t + 10), base: { min: base.min, max: base.max } } : brew.target, at: brew.createdAt, manual,
+   };
+ }
+ 
+ // `coffee.since`: cups before this moment say nothing about the beans as they are now.
+ export const startExploring = (coffee, since = null, now = null) => ({ ...coffee, exploring: true, exploringAt: now, since });
+-export const stopExploring = (coffee, now) => ({ ...coffee, exploring: false, since: now });
++// Back to "my recipe" is also back to the goal it was saved for.
++export const stopExploring = (coffee, now) => ({ ...coffee, exploring: false, since: now, ...(coffee.locked && { goal: coffee.locked.goal }) });
++/** Changes the goal. A saved recipe for another goal stays as the one to beat, and suggestions start again. */
++export function setGoal(coffee, goal, now) {
++  const next = { ...coffee, goal: goalMoves({}, goal) || undefined };
++  if (!coffee.locked) return next;
++  return goalMoves(coffee.locked.goal, next.goal) ? startExploring(next, null, now) : { ...next, exploring: false };
++}
+ export const lockByHand = (coffee, brew, now) => ({ ...coffee, locked: lockFrom(brew, true), exploring: false, since: now });
+ export const newBag = (coffee, now) => ({ ...coffee, archived: false, exploring: false, since: now });
+ 
+diff -ru design/orig/js/core/explain.js design/app/js/core/explain.js
+--- design/orig/js/core/explain.js	2026-12-22 17:49:31.000000000 +0000
++++ design/app/js/core/explain.js	2026-12-22 18:18:45.263105391 +0000
+@@ -64,6 +64,7 @@
+   fastSoSplit: 'הזמן כבר קצר, וטחינה גסה או מים קרירים היו מחלישים את הקפה עוד. לכן נבחרה חלוקת המזיגות.',
+   splitTamesAcid: 'החמיצות נעימה באופייה, ולכן מאזנים אותה בחלוקת המזיגות בלי לשנות את המיצוי.',
+   ratioDirect: 'זו בעיית חוזק, לא מיצוי, והיחס בין קפה למים הוא הדרך הישירה לשנות חוזק. טחינה הייתה משנה גם את הטעם.',
++  ratioForGoal: 'היחס בין קפה למים הוא הדרך הישירה לשנות את הגוף. טחינה הייתה משנה גם את שאר הטעם.',
+   grindForBody: 'שינוי היחס כבר נוסה או הגיע לגבול. הטחינה משפיעה גם היא על הגוף, אבל פחות ישירות.',
+   furtherRatio: 'גם הטחינה כבר נוסתה. היחס הוא הדרך הישירה לשנות חוזק, והוא עוד לא הגיע לגבול, ולכן ממשיכים בו עוד צעד.',
+   further: 'שאר האפשרויות כבר נוסו, ובכיוון הזה היה שיפור קל. לכן ממשיכים בו עוד צעד.',
+@@ -171,7 +172,12 @@
+   }
+ }
+ 
++/** ["יותר גוף", "פחות מרירות"] for a goal, or for the difference between a cup and its target. */
++export const moreLess = (moves) => Object.entries(moves || {}).filter(([, d]) => d).map(([k, d]) => `${d > 0 ? 'יותר' : 'פחות'} ${ATTR_LABEL[k]}`);
++export const goalText = (goal) => moreLess(goal).join(', ');
++
+ export const NOTE_TEXT = {
++  goal: 'המתכון הותאם ליעד שנבחר לקפה הזה.',
+   strength: 'היחס הותאם לפי שני המתכונים האחרונים שנשמרו.',
+   learned: 'הטחינה הותאמה לפי חליטות טובות שלך בקפה דומה.',
+   resting: 'הפולים עוד נחים, ולכן הבלום ארוך יותר.',
+Only in design/app/js/core: profile.js
+diff -ru design/orig/js/ui.js design/app/js/ui.js
+--- design/orig/js/ui.js	2026-12-22 17:49:31.000000000 +0000
++++ design/app/js/ui.js	2026-12-22 18:18:45.261546834 +0000
+@@ -122,7 +122,28 @@
+     </div></div>`;
+ }
+ 
++/**
++ * Flavour profile: the target as an area, the last cup as a line, on four axes. Levels 1..5; a cup may pass the outer ring by a little, never into the labels.
++ * The picture never carries a fact alone: `label` says it in words, for VoiceOver and below the drawing.
++ */
++export function polygon({ axes, target, cup, label }) {
++  const W = 260, H = 224, cx = W / 2, cy = H / 2, R = 74, OUT = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // top, right, bottom, left
++  const at = (i, v) => [cx + OUT[i][0] * v * (R / 5), cy + OUT[i][1] * v * (R / 5)].map((n) => n.toFixed(1)).join(',');
++  const shape = (vals) => OUT.map((_, i) => at(i, vals[i])).join(' ');
++  const vals = (o) => axes.map(([k]) => o[k]);
++  const spot = [[cx, 16], [W - 25, cy + 5], [cx, H - 7], [25, cy + 5]];
++  return html`<svg class="profile" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
++    ${[1, 2, 3, 4, 5].map((n) => html`<polygon class="ring" points="${shape([n, n, n, n])}"/>`)}
++    <path class="ring" d="M${at(0, 5)}L${at(2, 5)}M${at(1, 5)}L${at(3, 5)}"/>
++    <polygon class="aim" points="${shape(vals(target))}"/>
++    ${cup && html`<polygon class="cup" points="${shape(vals(cup))}"/>${vals(cup).map((v, i) => { const [x, y] = at(i, v).split(','); return html`<circle class="${v === vals(target)[i] ? 'ok' : ''}" cx="${x}" cy="${y}" r="5"/>`; })}`}
++    ${axes.map(([, name], i) => html`<text x="${spot[i][0]}" y="${spot[i][1]}">${name}</text>`)}
++  </svg>`;
++}
++
+ export const ICON = {
++  lines: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`,
++  pencil: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-4L16 5l3 3L8 19l-4 1Z"/><path d="m14 7 3 3"/></svg>`,
+   gear: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="m19.4 13.5 1.6 1.2-1.9 3.3-1.9-.7a7.6 7.6 0 0 1-2 1.2l-.3 2h-3.8l-.3-2a7.6 7.6 0 0 1-2-1.2l-1.9.7L5 14.7l1.6-1.2a7.7 7.7 0 0 1 0-3L5 9.3 6.9 6l1.9.7a7.6 7.6 0 0 1 2-1.2l.3-2h3.8l.3 2a7.6 7.6 0 0 1 2 1.2l1.9-.7L21 9.3l-1.6 1.2a7.7 7.7 0 0 1 0 3Z"/></svg>`,
+   back: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`,
+   cup: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16l-6 10h-4L4 4Z"/><path d="M10 14v3h4v-3M7 20h10"/></svg>`,
+diff -ru design/orig/sw.js design/app/sw.js
+--- design/orig/sw.js	2026-12-22 17:49:31.000000000 +0000
++++ design/app/sw.js	2026-12-22 18:18:45.395228208 +0000
+@@ -1,6 +1,6 @@
+ // Offline support. VERSION and FILES are written by tools/build-sw.mjs.
+ // Only the app's files live here; your data is in IndexedDB and is never touched by an update.
+-const VERSION = 'cf8095df281a';
++const VERSION = '029a37258abf';
+ const FILES = [
+   './index.html',
+   './manifest.webmanifest',
+@@ -13,6 +13,7 @@
+   './js/core/filters.js',
+   './js/core/freshness.js',
+   './js/core/grinders.js',
++  './js/core/profile.js',
+   './js/core/recipe.js',
+   './js/core/summary.js',
+   './js/device.js',
