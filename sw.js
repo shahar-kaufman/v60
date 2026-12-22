@@ -1,6 +1,6 @@
 // Offline support. VERSION and FILES are written by tools/build-sw.mjs.
 // Only the app's files live here; your data is in IndexedDB and is never touched by an update.
-const VERSION = 'eb667d1bd607';
+const VERSION = 'b32e130c7769';
 const FILES = [
   './index.html',
   './manifest.webmanifest',
@@ -18,10 +18,10 @@ const FILES = [
   './js/device.js',
   './js/store.js',
   './js/ui.js',
-  './icons/icon-180.png',
-  './icons/icon-192.png',
-  './icons/icon-512-maskable.png',
-  './icons/icon-512.png',
+  './icons/bean-180.png',
+  './icons/bean-192.png',
+  './icons/bean-512-maskable.png',
+  './icons/bean-512.png',
 ];
 const PREFIX = 'v60-app-';
 const CACHE = PREFIX + VERSION;

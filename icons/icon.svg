@@ -1,9 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#14211d"/>
-  <g fill="none" stroke="#eef1ef" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M116 134h280l-94 160h-92z"/>
-    <path d="M182 134q8 78 48 152M256 134q26 74 6 156M330 134q8 66-30 142" stroke-width="12" opacity=".55"/>
-    <path d="M168 312h176"/>
-  </g>
-  <path d="M256 340c22 32 34 48 34 66a34 34 0 0 1-68 0c0-18 12-34 34-66z" fill="#f08a5d"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#14211d"/>
+  <polygon fill="#a05a30" points="638.5,122.9 752.3,158.5 772.2,200 628.2,428.3 353,553.6 210.2,797.5 160.9,769.2 122.3,627 168.7,446.3 306.6,265.1 484.3,151.8"/>
+  <polygon fill="#f1ece4" points="813.1,231.3 861.9,259.6 901.7,403.6 855.3,589.7 716.8,772.2 540.3,877.6 383.1,900.5 272.3,868 251.8,827 395.8,600.5 671,475.3"/>
 </svg>
