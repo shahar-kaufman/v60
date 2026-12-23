@@ -1,6 +1,7 @@
 // Recipes. A "core" recipe holds only the variables that can change:
 //   { dose, ratio, temp, grind, bloomMult, bloomTime, pours, split }
 // Everything shown on screen (water, pour table, clock times) is derived from it.
+import { sameProcess } from './process.js';
 import { startGrind, clampGrind, grindStep, sameGrind, grindBounds, snapGrind } from './grinders.js';
 
 export const ROASTS = {
@@ -35,7 +36,7 @@ export function calibration({ coffee, coffees = [], brews = [], grinder }) {
     if (b.coffeeId === coffee.id || b.grinderId !== grinder.id || !(b.tasting?.score >= 8)) continue;
     const c = coffees.find((x) => x.id === b.coffeeId);
     if (!c || c.roast !== coffee.roast) continue;
-    hits.push({ offset: b.actual.grind - startGrind(grinder, coffee.roast), sameProcess: !!c.process && c.process === coffee.process });
+    hits.push({ offset: b.actual.grind - startGrind(grinder, coffee.roast), sameProcess: sameProcess(c.process, coffee.process) });
   }
   const pool = hits.some((h) => h.sameProcess) ? hits.filter((h) => h.sameProcess) : hits;
   if (!pool.length) return null;

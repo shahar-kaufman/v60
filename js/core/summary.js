@@ -2,7 +2,7 @@
 import { ROASTS, waterOf, schedule, measuredTime, mmss, SPLIT_LABEL, targetTime } from './recipe.js';
 import { formatGrind, unitWord, KIND_LABEL } from './grinders.js';
 import { isRated, diagnoseBrew } from './engine.js';
-import { ATTR_LABEL, TAGS, QUESTION_TEXT, changeTitle, detectedText, formatValue, whyText, CONFIDENCE, REPEAT_TEXT, daysText } from './explain.js';
+import { ATTR_LABEL, TAGS, QUESTION_TEXT, changeTitle, detectedText, formatValue, whyText, CONFIDENCE, REPEAT_TEXT, daysText, goalText } from './explain.js';
 
 const signed = (n) => (n > 0 ? `+${n}` : String(n));
 const tasteLine = (t) => `${Object.entries(ATTR_LABEL).map(([k, l]) => `${l} ${signed(t[k])}`).join(', ')}, ציון ${t.score}/10`;
@@ -13,6 +13,7 @@ export function buildSummary({ coffee, brews, grinder, filter, suggestion, ageDa
   L.push('## הקפה');
   const rows = [['שם', coffee.name], ['בית קלייה', coffee.roaster], ['מקור', coffee.origin], ['עיבוד', coffee.process], ['קלייה', ROASTS[coffee.roast]?.label], ['תאריך קלייה', coffee.roastDate], ['ימים מהקלייה', ageDays], ['הערות', coffee.notes]];
   for (const [k, v] of rows) if (v != null && v !== '') L.push(`- ${k}: ${v}`);
+  if (coffee.goal) L.push(`- היעד שלי בקפה הזה, לעומת הכוס הרגילה שלו: ${goalText(coffee.goal)}`);
   L.push('', '## ציוד');
   if (grinder) L.push(`- מטחנה: ${grinder.name} (${KIND_LABEL[grinder.kind]}; טווח V60 באפליקציה ${formatGrind(grinder, grinder.min)}–${formatGrind(grinder, grinder.max)}, מספר גבוה = גס יותר)`);
   if (filter) L.push(`- פילטר: ${filter.name}`);
@@ -30,6 +31,7 @@ export function buildSummary({ coffee, brews, grinder, filter, suggestion, ageDa
     L.push(`- זמן: ${measuredTime(b) != null ? mmss(b.actualTime) : 'לא נמדד'}, יעד ${mmss(target.min)}–${mmss(target.max)}; פילטר: ${f?.name || '–'}`);
     if (isRated(b)) {
       L.push(`- טעם: ${tasteLine(b.tasting)}`);
+      if (coffee.goal || b.tasting.goal) L.push(`- היעד בזמן הדירוג: ${goalText(b.tasting.goal) || 'רגיל'}`);
       if (b.tasting.cool) L.push(`- אחרי שהתקרר: ${tasteLine(b.tasting.cool)}`);
       if (b.tasting.tags?.length) L.push(`- תגיות: ${b.tasting.tags.map((t) => TAGS[t] || t).join(', ')}`);
       for (const [q, a] of Object.entries(b.tasting.answers || {})) if (QUESTION_TEXT[q]?.a[a]) L.push(`- ${QUESTION_TEXT[q].q} ${QUESTION_TEXT[q].a[a]}`);

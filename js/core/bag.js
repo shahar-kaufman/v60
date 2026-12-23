@@ -1,5 +1,6 @@
 // What is printed on a bag of coffee: the request to Claude, reading its answer, and recognising a known coffee.
 import { ageInDays } from './freshness.js';
+import { knownProcess } from './process.js';
 
 /** Sent together with a photo of the bag. Says nothing about the user. */
 export const BAG_PROMPT = `בצילום יש שקית קפה. צריך להחזיר רק את השורות הבאות, בתוך בלוק קוד אחד, בלי שום טקסט נוסף:
@@ -32,7 +33,6 @@ const LABELS = {
 };
 const FIELD = Object.fromEntries(Object.entries(LABELS).flatMap(([k, names]) => names.map((n) => [n, k])));
 const ROAST = { light: 'light', medium: 'medium', dark: 'dark', 'light roast': 'light', 'medium roast': 'medium', 'dark roast': 'dark', 'בהירה': 'light', 'בהיר': 'light', 'בינונית': 'medium', 'בינוני': 'medium', 'כהה': 'dark' };
-const PROCESS = { washed: 'שטוף', natural: 'טבעי', honey: 'האני', anaerobic: 'אנאירובי' }; // as the form suggests them
 // "Nothing there", in the ways an answer may say it, also with more words after it.
 const EMPTY = /^(?:[-–—?.]*|n\/?a|none|null|unknown|empty|ריק|ריקה|אין)$|^(?:(?:not|isn't|no) (?:printed|readable|visible|specified|available|stated|found|listed|shown|clear|legible|mentioned|indicated|provided|given|information|info|data)|unclear|unreadable|illegible|(?:לא|אינו|אינה) (?:מודפס|קריא|ידוע|מופיע|צוינ?|מצוינ?|ברור|כתוב|נמצא|רשומ?|זוהה|ניתן)|אין (?:מידע|נתון|פרטים)|(?:not )?applicable)(?![a-z])/i;
 const MAX = { notes: 500 }, MAX_LINE = 80, MAX_INPUT = 20000, MAX_AGE = 730;
@@ -58,7 +58,7 @@ function readLines(text, now) {
     if (EMPTY.test(v.replace(/^[([]|[)\]]$/g, ''))) continue;
     if (key === 'roast') v = Object.hasOwn(ROAST, v.toLowerCase()) ? ROAST[v.toLowerCase()] : null;
     else if (key === 'roastDate') v = roastDate(v, now);
-    else if (key === 'process' && Object.hasOwn(PROCESS, v.toLowerCase())) v = PROCESS[v.toLowerCase()];
+    else if (key === 'process') v = knownProcess(v) || v; // as the form suggests it
     if (v) out[key] = v.slice(0, MAX[key] || MAX_LINE).trim();
   }
   return out;

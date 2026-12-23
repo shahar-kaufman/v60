@@ -1,6 +1,6 @@
 // Offline support. VERSION and FILES are written by tools/build-sw.mjs.
 // Only the app's files live here; your data is in IndexedDB and is never touched by an update.
-const VERSION = '0ead6d30522f';
+const VERSION = '09b008b29484';
 const FILES = [
   './index.html',
   './manifest.webmanifest',
@@ -13,6 +13,8 @@ const FILES = [
   './js/core/filters.js',
   './js/core/freshness.js',
   './js/core/grinders.js',
+  './js/core/process.js',
+  './js/core/profile.js',
   './js/core/recipe.js',
   './js/core/summary.js',
   './js/device.js',

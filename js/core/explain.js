@@ -64,6 +64,7 @@ const WHY = {
   fastSoSplit: 'הזמן כבר קצר, וטחינה גסה או מים קרירים היו מחלישים את הקפה עוד. לכן נבחרה חלוקת המזיגות.',
   splitTamesAcid: 'החמיצות נעימה באופייה, ולכן מאזנים אותה בחלוקת המזיגות בלי לשנות את המיצוי.',
   ratioDirect: 'זו בעיית חוזק, לא מיצוי, והיחס בין קפה למים הוא הדרך הישירה לשנות חוזק. טחינה הייתה משנה גם את הטעם.',
+  ratioForGoal: 'היחס בין קפה למים הוא הדרך הישירה לשנות את הגוף. טחינה הייתה משנה גם את שאר הטעם.',
   grindForBody: 'שינוי היחס כבר נוסה או הגיע לגבול. הטחינה משפיעה גם היא על הגוף, אבל פחות ישירות.',
   furtherRatio: 'גם הטחינה כבר נוסתה. היחס הוא הדרך הישירה לשנות חוזק, והוא עוד לא הגיע לגבול, ולכן ממשיכים בו עוד צעד.',
   further: 'שאר האפשרויות כבר נוסו, ובכיוון הזה היה שיפור קל. לכן ממשיכים בו עוד צעד.',
@@ -170,6 +171,10 @@ export function warningText(w) {
     default: return '';
   }
 }
+
+/** ["יותר גוף", "פחות מרירות"] for a goal, or for the distance between a cup and its target. */
+export const moreLess = (moves) => Object.entries(moves || {}).filter(([, d]) => d).map(([k, d]) => `${d > 0 ? 'יותר' : 'פחות'} ${ATTR_LABEL[k]}`);
+export const goalText = (goal) => Object.entries(goal || {}).filter(([, d]) => d).map(([k, d]) => `${Math.abs(d) > 1 ? 'הרבה ' : ''}${d > 0 ? 'יותר' : 'פחות'} ${ATTR_LABEL[k]}`).join(', ');
 
 export const NOTE_TEXT = {
   strength: 'היחס הותאם לפי שני המתכונים האחרונים שנשמרו.',

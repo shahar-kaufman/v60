@@ -141,3 +141,15 @@ details { display: flex; flex-direction: column; } details > *:not(summary) { ma
 .shield { position: fixed; z-index: 30; touch-action: manipulation; }
 .toast { position: fixed; inset-inline: 16px; bottom: calc(76px + var(--safe-b)); z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 588px; margin: 0 auto; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--edge); background: var(--fill); color: var(--ink); box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
 .sheet { width: 100%; max-width: 620px; margin: auto auto 0; border: 0; border-radius: 24px 24px 0 0; padding: 24px 18px calc(20px + var(--safe-b)); background: var(--card); color: var(--ink); } .sheet p { margin-top: 8px; color: var(--soft); } .sheet .stack { margin-top: 18px; } .sheet .btn { min-height: 60px; } .sheet .btn:not(.danger, .quiet) { background: var(--tint); color: var(--ink); } .sheet::backdrop { background: rgb(0 0 0 / .45); }
+
+/* flavour profile */
+.profile { width: 100%; max-width: 326px; height: auto; margin: 0 auto; stroke: var(--ink); }
+.profile .ring { stroke: var(--line); stroke-width: 1; }
+.profile .aim { fill: var(--mark); fill-opacity: .22; stroke: var(--mark); stroke-dasharray: 5 4; }
+.profile circle { fill: var(--ink); stroke: var(--card); } .profile circle.ok { fill: var(--good); }
+.profile text { fill: var(--ink); stroke: none; font-size: 15px; font-weight: 600; text-anchor: middle; }
+.phead { display: flex; align-items: center; justify-content: space-between; }
+.key { display: flex; justify-content: center; gap: 22px; font-size: .92rem; } .key span { display: flex; align-items: center; gap: 8px; }
+.key i { width: 22px; height: 12px; border: 2px dashed var(--mark); background: color-mix(in srgb, var(--mark) 22%, transparent); } .key i.line { height: 0; border: 0; border-top: 2px solid var(--ink); }
+.gap { text-align: center; font-weight: 650; }
+.wishes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .wishes .btn { padding-inline: 6px; }
