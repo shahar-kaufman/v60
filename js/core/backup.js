@@ -4,6 +4,7 @@ import { DEFAULT_THRESHOLDS, validThresholds } from './freshness.js';
 import { validateGrinder, KIND_LABEL } from './grinders.js';
 import { ROASTS, LIMITS } from './recipe.js';
 import { FLOW } from './filters.js';
+import { cleanGoal } from './profile.js';
 
 export const SCHEMA = 1;
 
@@ -36,14 +37,20 @@ function cleanText(o, keys) {
 function cleanCoffee(c) {
   const out = cleanText(c, ['name', 'roaster', 'origin', 'process', 'notes', 'roastDate']);
   for (const k of ['since', 'exploringAt']) if (c[k] != null && !num(c[k], 0, 1e14)) delete out[k];
-  return out;
+  if (out.locked) out.locked = keepGoal(out.locked);
+  return keepGoal(out);
+}
+/** A goal is optional: a damaged one is dropped, and the rest stays. */
+function keepGoal(o) {
+  const { goal, ...out } = o, ok = cleanGoal(goal);
+  return ok ? { ...out, goal: ok } : out;
 }
 function cleanBrew(b0) {
   const b = { ...b0 };
   if (b.ignoredTime != null && !num(b.ignoredTime, 0, 7200)) delete b.ignoredTime;
   if (b.skipped != null && typeof b.skipped !== 'boolean') delete b.skipped;
   if (!b.tasting) return b;
-  const t = cleanText(b.tasting, ['notes']);
+  const t = keepGoal(cleanText(b.tasting, ['notes']));
   if (t.cool) t.cool = Object.fromEntries([...ATTRS, 'score'].map((k) => [k, t.cool[k]]));
   if (t.tags) t.tags = t.tags.filter((x) => typeof x === 'string' && !(x in {}));
   if (t.answers) t.answers = Object.fromEntries(Object.entries(t.answers).filter(([q, a]) => Object.hasOwn(QUESTIONS, q) && QUESTIONS[q].includes(a)));

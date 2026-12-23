@@ -44,13 +44,14 @@ export function shield(parent = document.body) {
  * Bottom sheet with large buttons. Resolves to the chosen value, or undefined when dismissed.
  * A button with `run(dialog)` keeps the sheet open until it returns something. Messages to the user go in the body.
  */
-export function sheet({ title, body = '', extra = '', buttons }) {
+export function sheet({ title, body = '', extra = '', grid = [], buttons: below }) {
+  const buttons = [...grid, ...below], btn = (b, i) => html`<button class="btn ${b.style || ''}" data-i="${i}" ${careful && b.style === 'quiet' ? html`autofocus` : ''}>${b.label}</button>`;
   // With a destructive button on the sheet, the keyboard starts on the harmless one.
   const careful = buttons.some((b) => b.style === 'danger');
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'sheet';
-    d.innerHTML = html`<h2>${title}</h2>${body && html`<p ${buttons.some((b) => b.run) && html`role="status"`}>${body}</p>`}<div class="stack">${extra}${buttons.map((b, i) => html`<button class="btn ${b.style || ''}" data-i="${i}" ${careful && b.style === 'quiet' ? html`autofocus` : ''}>${b.label}</button>`)}</div>`;
+    d.innerHTML = html`<h2>${title}</h2>${body && html`<p ${buttons.some((b) => b.run) && html`role="status"`}>${body}</p>`}<div class="stack">${extra}${grid.length ? html`<div class="wishes">${grid.map(btn)}</div>` : ''}${below.map((b, i) => btn(b, grid.length + i))}</div>`;
     let result;
     d.addEventListener('click', async (e) => {
       const b = e.target.closest('button'), { run, value } = buttons[b?.dataset.i] || {};
@@ -120,6 +121,23 @@ export function stepper({ name, label, value, hint, typed = false }) {
       ${typed ? html`<button class="val" data-act="type" data-name="${name}" aria-label="${label}: ${value}, להקלדה">${ltr(value)}</button>` : html`<span class="val">${ltr(value)}</span>`}
       <button data-act="step" data-name="${name}" data-dir="-1" aria-label="${label}: להפחית">−</button>
     </div></div>`;
+}
+
+/**
+ * Flavour profile on four axes: the target as an area, the last cup as a line. Levels 1..5; a cup may pass the outer ring a little.
+ * `label` says the same in words.
+ */
+export function diamond({ axes, target, cup, label }) {
+  const W = 284, H = 224, cx = W / 2, cy = H / 2, R = 74, OUT = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // top, right, bottom, left
+  const at = (i, v) => [cx + OUT[i][0] * v * (R / 5), cy + OUT[i][1] * v * (R / 5)].map((n) => n.toFixed(1));
+  const shape = (vals) => OUT.map((_, i) => at(i, vals[i]).join(',')).join(' '), of = (o) => axes.map(([k]) => o[k]);
+  const spot = [[cx, 16], [W - 25, cy + 5], [cx, H - 7], [25, cy + 5]];
+  return html`<svg class="profile" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
+    ${[1, 2, 3, 4, 5].map((n) => html`<polygon class="ring" points="${shape([n, n, n, n])}"/>`)}
+    <polygon class="aim" points="${shape(of(target))}"/>
+    ${cup && html`<polygon points="${shape(of(cup))}"/>${of(cup).map((v, i) => html`<circle class="${v === of(target)[i] ? 'ok' : ''}" cx="${at(i, v)[0]}" cy="${at(i, v)[1]}" r="5"/>`)}`}
+    ${axes.map(([, name], i) => html`<text x="${spot[i][0]}" y="${spot[i][1]}">${name}</text>`)}
+  </svg>`;
 }
 
 export const ICON = {

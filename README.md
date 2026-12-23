@@ -23,6 +23,13 @@ Deleting the icon can delete the data, so export a backup now and then (gear →
 - Typing the name of a saved coffee asks whether it is a new bag. A new bag keeps the recipe and the history and starts counting cups again.
 - "מילוי מצילום של השקית" copies a request to paste into Claude with a photo of the bag, and fills the empty fields from the copied answer. The app itself sends nothing, and nothing is saved until you tap שמירה.
 
+## Flavour profile
+
+- The coffee details show a diamond of acidity, sweetness, body and bitterness: the target, and the last rated cup on top of it. The shape is an estimate from the roast and natural processing, and changes no recipe.
+- "שינוי היעד" asks for more or less of one taste. That does change the next suggestion, one variable at a time. "המתכון שלי" is kept, and one tap goes back to it.
+- Ratings stay relative: every cup remembers the goal it was rated for. When the goal changes, older cups count as 3 points further from it (an assumption, so confidence is at most medium). Saved ratings and scores are never rewritten, and a flaw that was really tasted is fixed first.
+- Simulated drinkers reached a slightly different cup in fewer brews with a goal (about 1.5 fewer if the app's rules hold, under 1 in a stricter model). "More sweetness" gained nothing. These are assumptions, not measurements.
+
 ## Release a change
 
 ```

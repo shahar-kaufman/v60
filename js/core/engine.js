@@ -5,6 +5,7 @@
 import { applyChange, between, changedVars, doseDiffers, measuredTime, schedule, VALUE_KEY } from './recipe.js';
 import { mapGrind } from './grinders.js';
 import { agesFarApart, DEFAULT_THRESHOLDS } from './freshness.js';
+import { GOAL_STEP, cleanGoal, goalMoves, openWish } from './profile.js';
 
 export const DEAD_ZONE = 2;     // |value| up to this counts as "just right"
 export const TASTE_NOISE = 3;   // a taste change smaller than this is noise
@@ -40,6 +41,22 @@ const allJustRight = (t) => ATTRS.every((k) => (k === 'dryness' ? t[k] <= DEAD_Z
 export function isPerfect(tasting) {
   if (!tasting) return false;
   return [tasting, tasting.cool].filter(Boolean).every((t) => t.score >= HIGH_SCORE && allJustRight(t));
+}
+
+// A goal is a wish, not a flaw: the follow-up question about it is answered already.
+const WISH_ANSWERS = { acidity: ['sourType', 'fruity', 1], bitterness: ['bitterType', 'roasty', 1], sweetness: ['sweetType', 'clean', -1], body: ['thinType', 'watery', -1] };
+/**
+ * The brew as it stands against today's goal. Only a goal that changed after the rating moves the values; the score and the saved data stay.
+ * Adds `moves` (steps per axis) and `rated` (the values as they were given).
+ */
+export function onGoal(brew, goal) {
+  const moves = brew.tasting && goalMoves(brew.tasting.goal, goal);
+  if (!moves) return brew;
+  const shift = (t) => ({ ...t, ...Object.fromEntries(Object.entries(moves).map(([k, d]) => [k, Math.min(10, Math.max(-10, t[k] - d * GOAL_STEP))])) });
+  const tasting = shift(brew.tasting), answers = { ...brew.tasting.answers };
+  if (tasting.cool) tasting.cool = shift(tasting.cool);
+  for (const k of Object.keys(moves)) { const [q, a, side] = WISH_ANSWERS[k]; if (Math.abs(brew.tasting[k]) <= DEAD_ZONE && Math.sign(tasting[k]) === side) answers[q] ??= a; }
+  return { ...brew, tasting: { ...tasting, answers, moves, rated: brew.tasting } };
 }
 
 const excess = (v) => Math.max(0, Math.abs(v) - DEAD_ZONE);
@@ -237,6 +254,14 @@ export function groupBrews(brews, grinder) {
     const tastes = g.brews.map((b) => effectiveTaste(b.tasting));
     g.taste = {};
     for (const k of [...ATTRS, 'score']) g.taste[k] = mean(tastes.map((t) => t[k]));
+    if (g.brews.some((b) => b.tasting.moves)) {
+      // Without what the change of goal added: a flaw that was really tasted is fixed before the goal is chased.
+      g.tasted = { ...g.taste };
+      for (const k of ATTRS) {
+        const v = mean(g.brews.map((b, i) => (b.tasting.rated ? effectiveTaste(b.tasting.rated) : tastes[i])[k]));
+        g.tasted[k] = Math.sign(v) !== Math.sign(g.taste[k]) ? 0 : Math.abs(v) < Math.abs(g.taste[k]) ? v : g.taste[k];
+      }
+    }
     g.timeDev = mean(g.brews.map(timeDeviation).filter((x) => x != null));
     g.answers = Object.assign({}, ...g.brews.map((b) => b.tasting.answers || {}));
     g.tags = [...new Set(g.brews.flatMap((b) => b.tasting.tags || []))];
@@ -247,7 +272,7 @@ export function groupBrews(brews, grinder) {
   return groups;
 }
 
-const diagnoseGroup = (g, roast) => diagnose({ taste: g.taste, timeDev: g.timeDev, answers: g.answers, tags: g.tags, roast });
+const diagnoseGroup = (g, roast) => diagnose({ taste: g.tasted && !allJustRight(g.tasted) ? g.tasted : g.taste, timeDev: g.timeDev, answers: g.answers, tags: g.tags, roast });
 
 // The two ends of each slider that count as flaws, by their evidence code.
 const ENDS = { acidity: ['flat', 'sour'], sweetness: ['lowSweet', 'cloying'], body: ['thin', 'heavy'] };
@@ -354,6 +379,7 @@ const failed = (t) => t && (t.outcome === 'worse' || t.outcome === 'noEffect');
 export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, thresholds = DEFAULT_THRESHOLDS, first, grinders = () => null }) {
   const roast = coffee.roast;
   const warnings = [];
+  brews = brews.map((b) => onGoal(b, coffee.goal));
   const out = (mode, core, extra = {}) => ({
     mode, core: { ...core, dose }, baseBrewId: null, change: null, returnTo: null, diagnosis: null, test: null,
     confidence: null, notes: [], why: null, repeatReason: null, warnings, ...extra,
@@ -434,7 +460,9 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
   // Not continuing from the latest cup: say exactly what has to be set back.
   const back = current === base ? [] : changedVars(current.core, base.core, grinder);
   const returnTo = back.length ? { score: base.taste.score, diffs: back.map((v) => ({ variable: v, from: current.core[VALUE_KEY[v]], to: base.core[VALUE_KEY[v]] })) } : null;
-  const ctx = { baseBrewId: base.last.id, diagnosis: diag, test, returnTo };
+  // What is off only because the goal changed after the cup was rated.
+  const moves = base.last.tasting.moves, toGoal = moves && allJustRight(base.tasted) ? diag.key.filter((k) => moves[k]).map((axis) => ({ axis, dir: Math.sign(moves[axis]) })) : [];
+  const ctx = { baseBrewId: base.last.id, diagnosis: diag, test, returnTo, ...(toGoal.length && { toGoal }) };
   warnAge(base.ageDays);
   if (Math.abs(base.core.dose - dose) / dose > 0.05) warnings.push({ code: 'doseChanged', a: base.core.dose, b: dose });
 
@@ -474,6 +502,7 @@ export function suggest({ coffee, brews, grinder, filter, dose, ageDays = null, 
     confidence -= tests.filter((t) => t.ref === base).length;
     if (diag.time === 'unknown') confidence -= 1;
     if (warnings.some((w) => w.code.startsWith('age'))) confidence -= 1;
+    if (toGoal.length) confidence = Math.min(2, confidence); // how far a step is, is an estimate
     if (diag.question || o.why === 'experiment') confidence = 1;
     // Not "set it back" for a value that stays as it was in the latest cup because of this very change.
     const diffs = returnTo?.diffs.filter((d) => d.variable !== o.variable || Math.abs(d.from - core[key]) > 1e-6);
@@ -518,42 +547,64 @@ function whyAfter(test, o, returnTo, beaten) {
 
 /** Returns the coffee with its locked recipe updated after `brew` was rated (or re-rated). */
 export function updateLock(coffee, brew) {
-  const locked = coffee.locked || null, perfect = isPerfect(brew.tasting);
+  const locked = coffee.locked || null, right = (goal) => isPerfect(onGoal(brew, goal).tasting);
   if (locked && locked.brewId === brew.id) {
     // The same cup, corrected: a running experiment goes on, and `since` stays.
-    if (perfect) return { ...coffee, locked: lockFrom(brew) };
+    if (right(locked.goal)) return { ...coffee, locked: lockFrom(brew, false, locked.goal) };
     // Chosen by hand: keep it, but follow corrections to what was really brewed.
-    return locked.manual ? { ...coffee, locked: lockFrom(brew, true) } : { ...coffee, ...UNLOCKED };
+    return locked.manual ? { ...coffee, locked: lockFrom(brew, true, locked.goal) } : { ...coffee, ...UNLOCKED };
   }
-  if (!perfect || (locked && !coffee.exploring)) return coffee;
+  if (!right(coffee.goal) || (locked && !coffee.exploring)) return coffee;
   // A note or a second rating on a cup from before the experiment is not its result.
   if (coffee.exploring && (brew.tasting.ratedAt ?? brew.createdAt) < (coffee.exploringAt ?? coffee.since ?? 0)) return coffee;
   // An experiment that also came out perfect replaces the recipe only if it is at least as good.
   // After a decline the old score no longer holds, so any perfect cup does.
-  if (locked && !coffee.since && locked.score != null && effectiveTaste(brew.tasting).score < locked.score) return { ...coffee, exploring: false };
-  return { ...coffee, locked: lockFrom(brew), exploring: false, since: null };
+  // Nor does the score of a recipe that was saved for another goal.
+  if (locked && !coffee.since && !openWish(coffee) && locked.score != null && effectiveTaste(brew.tasting).score < locked.score) return { ...coffee, exploring: false };
+  return { ...coffee, locked: lockFrom(brew, false, coffee.goal), exploring: false, since: null };
 }
 const UNLOCKED = { locked: null, exploring: false, since: null };
 
 /** Deleting the brew behind "my recipe" removes the lock as well. */
 export const unlockIfDeleted = (coffee, brewId) => (coffee.locked?.brewId === brewId ? { ...coffee, ...UNLOCKED } : coffee);
 
-export function lockFrom(brew, manual = false) {
+export function lockFrom(brew, manual = false, goal = undefined) {
   // The time that produced the good cup becomes the target from now on; the pours stay as they were brewed.
   const t = measuredTime(brew), base = brew.target.base || brew.target;
   const last = t == null ? 0 : schedule(brew.actual, brew.target).steps.at(-1).at;
   return {
     core: { ...brew.actual }, brewId: brew.id, grinderId: brew.grinderId, filterId: brew.filterId, ageDays: brew.ageDays ?? null,
     score: brew.tasting ? effectiveTaste(brew.tasting).score : null,
-    target: t != null ? { min: Math.max(last, Math.round(t - 10)), max: Math.round(t + 10), base: { min: base.min, max: base.max } } : brew.target, at: brew.createdAt, manual,
+    target: t != null ? { min: Math.max(last, Math.round(t - 10)), max: Math.round(t + 10), base: { min: base.min, max: base.max } } : brew.target, at: brew.createdAt, manual, ...(goal && { goal }),
   };
 }
 
 // `coffee.since`: cups before this moment say nothing about the beans as they are now.
 export const startExploring = (coffee, since = null, now = null) => ({ ...coffee, exploring: true, exploringAt: now, since });
-export const stopExploring = (coffee, now) => ({ ...coffee, exploring: false, since: now });
-export const lockByHand = (coffee, brew, now) => ({ ...coffee, locked: lockFrom(brew, true), exploring: false, since: now });
-export const newBag = (coffee, now) => ({ ...coffee, archived: false, exploring: false, since: now });
+// Back to "my recipe" is also back to the goal it was saved for.
+export const stopExploring = (coffee, now) => ({ ...(coffee.locked ? withGoal(coffee, coffee.locked.goal) : coffee), exploring: false, since: now });
+export const lockByHand = (coffee, brew, now) => ({ ...coffee, locked: lockFrom(brew, true, coffee.goal), exploring: false, since: now });
+/** A new bag ends an experiment, but not the way to a goal: that is about the coffee, not about the beans in one bag. */
+export const nextBag = (coffee, now) => (coffee.locked && openWish(coffee) ? coffee : stopExploring(coffee, now));
+export const newBag = (coffee, now) => ({ ...nextBag(coffee, now), archived: false });
+
+function withGoal(coffee, goal) {
+  const next = cleanGoal(goal);
+  return next || coffee.goal ? { ...coffee, goal: next || null } : coffee; // null, not missing: saving writes only the fields that are there
+}
+/**
+ * Changes the goal. No rating is rewritten. "My recipe" stays the one to beat while suggestions look for the new goal,
+ * and going back to its goal brings it back. A cup that was already just right for the new goal is used as it is.
+ */
+export function setGoal(coffee, goal, now, brews = []) {
+  const next = withGoal(coffee, goal), fixing = coffee.exploring && coffee.since != null; // looking for a recipe that works again
+  if (!coffee.locked) return next;
+  if (!openWish(next)) return fixing ? next : stopExploring(next, now);
+  const had = brews.filter((b) => isPerfect(b.tasting) && !goalMoves(b.tasting.goal, next.goal) && (!fixing || b.createdAt >= coffee.since))
+    .sort((a, b) => effectiveTaste(b.tasting).score - effectiveTaste(a.tasting).score || b.createdAt - a.createdAt)[0];
+  if (had) return { ...next, locked: lockFrom(had, false, next.goal), exploring: false, since: now };
+  return startExploring(next, fixing ? coffee.since : null, now);
+}
 
 /**
  * "My recipe" stopped working: its last two cups were both clearly weaker than when it was saved, with the same flaw.

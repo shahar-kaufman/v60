@@ -71,6 +71,26 @@ const grindShown = (p) => p.locator('.dial strong').innerText();
 const noOverflow = async (p, where) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll on ${where}`);
 
 const scenarios = {
+  async profile() {
+    const w = await world('profile'), p = await w.open(); await setup(p, w.url); const card = () => p.locator('.phead').evaluate((e) => scrollBy(0, e.getBoundingClientRect().top - 80)), details = async () => { await p.goto(`${w.url}#/`); await p.locator('.slot .icon').first().click(); await p.locator('.profile').waitFor(); };
+    // Before the first cup: only the estimate, and nothing to ask for yet.
+    await details(); assert.equal(await p.locator('.profile circle').count(), 0); assert.equal(await act(p, 'goal').count(), 0); await card(); await w.shot('1-no-cup'); await noOverflow(p, 'profile');
+    await p.goto(`${w.url}#/`); await act(p, 'skip-timer').click(); assert.equal(await p.getByText('היעד בקפה הזה').count(), 0); await rate(p, { score: 8.5 });
+    await details(); assert.equal(await p.locator('.profile circle.ok').count(), 4); await p.getByText('הכוס האחרונה על היעד').waitFor(); await card(); await w.shot('2-on-target');
+    // One tap asks for more body: the drawing shows the gap, and the next recipe uses less water.
+    await act(p, 'goal').click(); await p.locator('dialog.sheet .wishes').waitFor(); await w.shot('3-sheet'); await p.getByRole('button', { name: 'יותר גוף' }).click(); await p.getByText('היעד נשמר').waitFor();
+    await p.getByText('לעומת היעד: פחות גוף').waitFor(); assert.equal(await p.locator('.profile circle.ok').count(), 3); await p.locator('.toast').waitFor({ state: 'detached' }); await card(); await w.shot('4-off-target');
+    await p.goto(`${w.url}#/`); await p.getByText('לקראת היעד: יותר גוף').waitFor(); assert.match(await p.locator('.change').innerText(), /פחות מים/); await w.shot('5-advice'); await noOverflow(p, 'goal advice');
+    await act(p, 'skip-timer').click(); await p.getByText('היעד בקפה הזה: יותר גוף').waitFor(); await w.shot('6-rating'); await noOverflow(p, 'goal rating'); await p.goto(`${w.url}#/`);
+    // Dismissing changes nothing; cancelling from the sheet brings the saved recipe back.
+    await details(); await act(p, 'goal').click(); await p.keyboard.press('Escape'); await p.getByText('היעד שנבחר: יותר גוף').waitFor();
+    await act(p, 'goal').click(); await p.getByRole('button', { name: 'חזרה ליעד של המתכון שלי' }).click(); await p.getByText('הכוס האחרונה על היעד').waitFor(); await p.goto(`${w.url}#/`); await p.locator('.advice.locked').waitFor();
+    // The same question from the first screen, and the way around it.
+    await act(p, 'explore').click(); await p.getByRole('button', { name: 'פחות מרירות' }).click(); await p.getByText('לקראת היעד: פחות מרירות').waitFor(); await act(p, 'unexplore').click(); await p.locator('.advice.locked').waitFor();
+    await act(p, 'explore').click(); await p.getByRole('button', { name: 'בלי יעד, רק ניסוי קטן' }).click(); await p.locator('.change').waitFor(); assert.equal(await p.getByText('לקראת היעד').count(), 0);
+    await act(p, 'skip-timer').click(); await rate(p, { bitterness: 10, dryness: 5, score: 3 }); await details(); await p.getByText('לעומת היעד: יותר מרירות').waitFor(); await card(); await w.shot('7-very-bitter');
+    return w;
+  },
   async flow() {
     const w = await world('flow'), p = await w.open();
     await w.ctx.addInitScript(() => { window.__beeps = 0; const s = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { window.__beeps++; return s.apply(this, a); }; window.__locks = 0; const r = WakeLock.prototype.request; WakeLock.prototype.request = function (...a) { window.__locks++; return r.apply(this, a); }; });
@@ -104,7 +124,7 @@ const scenarios = {
     await p.goto(`${w.url}#/`); await act(p, 'skip-timer').click(); await rate(p, { score: 9 }); await w.shot('7-locked');
     assert.match(await p.locator('.advice.locked').innerText(), /נשמר כמתכון שלי/);
     await p.goto(`${w.url}#/`); await p.locator('.advice.locked').waitFor(); assert.equal(await p.locator('.change').count(), 0);
-    await act(p, 'explore').click(); await p.locator('.change').waitFor(); await act(p, 'unexplore').click(); await p.locator('.advice.locked').waitFor();
+    await act(p, 'explore').click(); await p.getByRole('button', { name: 'בלי יעד, רק ניסוי קטן' }).click(); await p.locator('.change').waitFor(); await act(p, 'unexplore').click(); await p.locator('.advice.locked').waitFor();
     // Second rating after cooling.
     await p.getByText('הקפה התקרר?').click(); await rate(p, { acidity: 7, score: 5 }, 'חדה');
     assert.equal(await p.locator('.advice.locked').count(), 0, 'a bad cooled cup unlocks the recipe');

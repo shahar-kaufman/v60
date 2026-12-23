@@ -1,12 +1,13 @@
 import * as store from './store.js';
-import { html, ltr, text, $, toast, sheet, shield, slider, bindSliders, stepper, ICON } from './ui.js';
+import { html, ltr, text, $, toast, sheet, shield, slider, bindSliders, stepper, diamond, ICON } from './ui.js';
 import * as device from './device.js';
 import { GRINDERS, KIND_LABEL, resolveGrinder, formatGrind, parseGrind, snapGrind, unitWord, grindStep, grindBounds, grindEntryLimits, validateGrinder } from './core/grinders.js';
 import { FILTERS, FLOW, resolveFilter } from './core/filters.js';
 import { DEFAULT_THRESHOLDS, ageInDays, freshness, validThresholds, correctedAges } from './core/freshness.js';
 import { ROASTS, LIMITS, SPLIT_LABEL, firstRecipe, calibration, strengthHabit, usualDose, doseDiffers, schedule, targetTime, shiftTarget, timeLimits, measuredTime, waterOf, changedVars, mmss } from './core/recipe.js';
-import { ATTRS, DEAD_ZONE, suggest, diagnoseBrew, isRated, effectiveTaste, updateLock, unlockIfDeleted, isPerfect, startExploring, stopExploring, lockByHand, newBag } from './core/engine.js';
+import { ATTRS, DEAD_ZONE, suggest, diagnoseBrew, isRated, effectiveTaste, updateLock, unlockIfDeleted, isPerfect, startExploring, stopExploring, lockByHand, newBag, nextBag, onGoal, setGoal } from './core/engine.js';
 import * as say from './core/explain.js';
+import { GOAL_AXES, targetShape, cupShape, isNatural, openWish, wishFor } from './core/profile.js';
 import { buildSummary } from './core/summary.js';
 import { makeBackup, parseBackup } from './core/backup.js';
 import { BAG_PROMPT, parseBag, sameCoffee, bagDetails, isNextBag } from './core/bag.js';
@@ -197,12 +198,13 @@ function adviceView(s, g) {
   if (s.mode === 'repeat') return html`<section class="advice">${testBlock}<h2>לחזור על אותו מתכון</h2><p>${say.REPEAT_TEXT[s.repeatReason]}</p>${warn}${stopExploring}</section>`;
   if (s.mode === 'hold') return html`<section class="advice">${testBlock}<h2>אין מה לשנות</h2><p>${say.detectedText(s.diagnosis).text} כדאי להמשיך עם המתכון הזה.</p>${back}${warn}${explore}</section>`;
   if (s.mode === 'exhausted') return html`<section class="advice">${testBlock}<h2>המתכון הטוב ביותר עד עכשיו</h2><p>כל השינויים שמתאימים לאבחון כבר נוסו. כדאי לבדוק מה שלא במתכון: מים אחרים, ניקוי המטחנה, שטיפת הנייר ויישור הקפה לפני המזיגה. אם זה לא עוזר, אפשר להעתיק סיכום ולהתייעץ עם Claude.</p>${back}${warn}${stopExploring}</section>`;
-  const d = say.detectedText(s.diagnosis), c = s.change;
+  const c = s.change, wish = say.moreLess(Object.fromEntries((s.toGoal || []).map((x) => [x.axis, x.dir]))).join(', ');
+  const d = wish ? { title: `לקראת היעד: ${wish}`, text: 'הכוס הייתה טובה, ואחריה היעד השתנה. גודל הצעד הוא הערכה.', evidence: [] } : say.detectedText(s.diagnosis);
   return html`<section class="advice">${testBlock}${back}
-    <h2>${s.returnTo ? `מה היה במתכון ההוא: ${d.title}` : d.title}</h2><p>${d.text}</p>
+    <h2>${s.returnTo && !wish ? `מה היה במתכון ההוא: ${d.title}` : d.title}</h2><p>${d.text}</p>
     ${d.evidence.length ? html`<p class="evidence">${d.evidence.map((e) => html`<span>${e}</span>`)}</p>` : ''}
     <div class="change"><small>מה משתנה</small><b>${say.changeTitle(c)}</b><p>${c.variable === 'split' ? `לפני כן: ${SPLIT_LABEL[c.from]}. ` : html`${ltr(say.formatValue(c.variable, c.from, g))} ← <strong>${ltr(say.formatValue(c.variable, c.to, g))}</strong>. `}${say.effectText(c)}</p></div>
-    <p><b>למה דווקא זה?</b> ${say.whyText(s.why)}</p>
+    <p><b>למה דווקא זה?</b> ${say.whyText(wish && s.why === 'ratioDirect' ? 'ratioForGoal' : s.why)}</p>
     ${conf(s.confidence)}${warn}
     ${stopExploring}
   </section>`;
@@ -222,7 +224,7 @@ function brewScreen() {
   const most = usualDose(S.brews), usual = most != null && doseDiffers(most, dose) ? most : null;
   if (s) {
     // Rebuilt whenever the advice changes (a new day, a corrected brew); hand edits survive a dose change.
-    const key = [coffee.id, coffee.exploring, g.id, S.settings.filterId, S.brews.length].join('|');
+    const key = [coffee.id, coffee.exploring, JSON.stringify(coffee.goal), g.id, S.settings.filterId, S.brews.length].join('|');
     if (draft?.screen !== 'brew' || draft.key !== key || !draft.touched) draft = { screen: 'brew', key, core: { ...s.core }, touched: false, editing: draft?.key === key && draft.editing };
     draft.core.dose = S.settings.dose;
   }
@@ -315,6 +317,8 @@ const LEVEL = (v) => { const a = Math.abs(v); return a <= DEAD_ZONE ? 'בדיו�
 const SCORE = (v) => (v == null ? 'לגעת כדי לבחור' : `${v} מתוך 10`);
 const tasteSliders = (t) => html`${ATTRS.map((k) => slider({ name: k, label: say.ATTR_LABEL[k], value: t[k], min: -10, max: 10, lowText: 'מעט מדי', highText: 'יותר מדי', zone: [-DEAD_ZONE, DEAD_ZONE], describe: LEVEL }))}
   ${slider({ name: 'score', label: 'ציון כללי', value: t.score, min: 1, max: 10, step: 0.5, lowText: '1', highText: '10', describe: SCORE })}`;
+// A cup is measured against the goal of the day it was first rated, also when it is corrected later.
+const goalOf = (b, c) => (b.tasting ? b.tasting.goal : c?.goal);
 const emptyTaste = () => ({ ...Object.fromEntries(ATTRS.map((k) => [k, 0])), score: null });
 
 function tasteScreen(id, cool) {
@@ -335,6 +339,7 @@ function tasteScreen(id, cool) {
   const chip = (k) => html`<button class="chip ${draft.tags.includes(k) ? 'on' : ''}" aria-pressed="${String(draft.tags.includes(k))}" data-act="tag" data-tag="${k}">${say.TAGS[k]}</button>`;
   return html`${header(cool ? 'דירוג אחרי שהתקרר' : 'איך הקפה?', { back: b.tasting ? `#/brew/${id}` : '#/' })}<main class="taste">
     <p class="sub">${c?.name}${cool ? ' · הדירוג ישוקלל עם הקודם' : ''}</p>
+    ${goalOf(b, c) && html`<p class="note">היעד בקפה הזה: ${say.goalText(goalOf(b, c))}. ״בדיוק נכון״ הוא ביחס אליו.</p>`}
     ${first && S.brews.filter(isRated).length < 10 && html`<details><summary>מה זה כל מדד?</summary>${ATTRS.map((k) => html`<p><b>${say.ATTR_LABEL[k]}:</b> ${say.ATTR_HELP[k]}</p>`)}</details>`}
     ${!cool && g && html`<div class="used">${grindStepper(g, draft.core, 'הטחינה שהשתמשתי בה', Math.abs((b.planned?.grind ?? draft.core.grind) - draft.core.grind) > 1e-6 ? `ההמלצה הייתה ${formatGrind(g, b.planned.grind)}` : unitWord(g))}</div>`}
     ${odd != null && html`<div class="used"><p class="note warn">${text(`נמדדו ${mmss(odd)}, ${odd > b.target.max ? 'הרבה מעבר ליעד' : 'לפני המזיגה האחרונה'}. הזמן הזה לא נספר. אפשר לגעת במספר ולהקליד את הזמן האמיתי.`)}</p>${timeStepper}</div>`}
@@ -355,7 +360,7 @@ async function saveTaste() {
   const values = Object.fromEntries([...ATTRS, 'score'].map((k) => [k, draft.taste[k]]));
   let next;
   if (draft.cool) next = { ...b, tasting: { ...b.tasting, cool: values } };
-  else next = { ...b, skipped: undefined, actual: { ...draft.core }, actualTime: draft.time, ignoredTime: draft.time == null ? b.ignoredTime : undefined, target: targetFix(b, draft.core, coffee), tasting: { ...values, tags: draft.tags, notes: draft.notes.trim(), answers: {}, cool: b.tasting?.cool, ratedAt: b.tasting?.ratedAt ?? Date.now() } };
+  else next = { ...b, skipped: undefined, actual: { ...draft.core }, actualTime: draft.time, ignoredTime: draft.time == null ? b.ignoredTime : undefined, target: targetFix(b, draft.core, coffee), tasting: { ...values, tags: draft.tags, notes: draft.notes.trim(), answers: {}, cool: b.tasting?.cool, ratedAt: b.tasting?.ratedAt ?? Date.now(), goal: goalOf(b, coffee) } };
   const q = isPerfect(next.tasting) ? null : diagnoseBrew(next, coffee.roast).question;
   if (q && !(draft.cool && next.tasting.answers?.[q])) {
     const Q = say.QUESTION_TEXT[q];
@@ -456,6 +461,34 @@ function grinderScreen(id) {
     ${!isNew && custom ? html`<button class="btn danger" data-act="del-grinder" data-id="${id}">מחיקת המטחנה</button>` : ''}</main>`;
 }
 
+// ----- flavour profile -----
+const AXES = GOAL_AXES.map((k) => [k, say.ATTR_LABEL[k]]);
+function profileView(c) {
+  const last = brewsOf(c.id).find(isRated), taste = last && effectiveTaste(onGoal(last, c.goal).tasting);
+  const aim = targetShape(c), cup = taste && cupShape(c, taste, DEAD_ZONE);
+  const off = taste ? say.moreLess(Object.fromEntries(GOAL_AXES.map((k) => [k, Math.abs(taste[k]) > DEAD_ZONE ? taste[k] : 0]))) : [];
+  const words = !cup ? 'עוד אין כוס מדורגת.' : off.length ? `הכוס האחרונה לעומת היעד: ${off.join(', ')}` : 'הכוס האחרונה על היעד';
+  return html`<section class="card"><div class="phead"><h2>פרופיל טעמים</h2><span class="src estimate">הערכה</span></div>
+    ${diamond({ axes: AXES, target: aim, cup, label: `היעד, מ־1 עד 5: ${AXES.map(([k, l]) => `${l} ${aim[k]}`).join(', ')}. ${words}` })}
+    ${cup && html`<p class="key"><span><i></i>היעד</span><span><i class="line"></i>הכוס האחרונה</span></p>`}
+    <p class="gap">${words}</p>
+    <p class="note">הצורה מוערכת לפי קלייה ${ROASTS[c.roast].label}${isNatural(c) ? ' ועיבוד טבעי' : ''}.${c.goal ? ` היעד שנבחר: ${say.goalText(c.goal)}.` : ''}</p>
+    ${c.archived ? '' : cup ? html`<button class="btn quiet" data-act="goal" data-id="${c.id}">שינוי היעד</button>` : html`<p class="note">אחרי הכוס הראשונה אפשר יהיה לבקש יותר או פחות מכל טעם.</p>`}</section>`;
+}
+/** One wish at a time, one tap. Resolves to { goal }, 'experiment', or undefined when dismissed. */
+function goalSheet(c, { experiment } = {}) {
+  const same = c.locked?.goal, wish = (k, l, dir) => { const goal = wishFor(c, k, dir); return JSON.stringify(goal) !== JSON.stringify(same) && { label: `${dir > 0 ? 'יותר' : 'פחות'} ${l}`, value: { goal } }; };
+  return sheet({
+    title: 'מה לשנות בטעם של הקפה הזה?', body: `בקשה אחת בכל פעם. ההצעה הבאה תתחשב בה${c.goal ? `, במקום ״${say.goalText(c.goal)}״` : ''}.`,
+    grid: AXES.flatMap(([k, l]) => [wish(k, l, 1), wish(k, l, -1)]).filter(Boolean),
+    buttons: [...(openWish(c) ? [{ label: c.locked ? 'חזרה ליעד של המתכון שלי' : 'ביטול היעד', value: { goal: same }, style: 'quiet' }] : []), ...(experiment ? [{ label: 'בלי יעד, רק ניסוי קטן', value: 'experiment', style: 'quiet' }] : [])],
+  });
+}
+async function saveGoal(c, { goal }) {
+  await persist({ coffees: [setGoal(coffeeById(c.id), goal, Date.now(), brewsOf(c.id).filter(isRated))] });
+  toast(goal ? 'היעד נשמר. ההצעה הבאה תתחשב בו.' : 'היעד בוטל');
+}
+
 /** Everything known about one coffee. The pencil opens the form. */
 function coffeeScreen(id) {
   if (id === 'new') return coffeeForm(id);
@@ -466,6 +499,7 @@ function coffeeScreen(id) {
   const line = (label, value) => html`<div><dt>${label}</dt><dd dir="auto">${value || html`<small>לא מולא</small>`}</dd></div>`;
   return html`${header('פרטי הקפה', { back: c.archived ? '#/settings' : '#/', edit: `#/edit/${id}` })}<main>
     <section class="card"><h2 dir="auto">${c.name}</h2><dl class="lines">${line('בית קלייה', c.roaster)}${line('מקור', c.origin)}${line('עיבוד', c.process)}${line('דרגת קלייה', ROASTS[c.roast].label)}${line('תאריך קלייה', y && html`${ltr(`${+d}.${+m}.${y}`)} ${badge(fresh(c))}`)}${line('הערות', c.notes)}</dl></section>
+    ${profileView(c)}
     ${L && g && html`<section class="card"><h2>המתכון שלי</h2><dl class="lines">${line('טחינה', html`${ltr(formatGrind(g, L.core.grind))} <small>${g.name}</small>`)}${line('טמפרטורה', ltr(`${L.core.temp}°C`))}${line('קפה ומים', `${num1(L.core.dose)} ג׳ · ${waterOf(L.core)} ג׳`)}${L.score != null ? line('ציון', ltr(num1(L.score))) : ''}</dl></section>`}
     <section class="card"><h2>חליטות</h2>${brews.length ? html`<p>${say.count(brews.length, 'חליטה אחת', 'חליטות')}${scores.length ? html` · הציון הגבוה: ${ltr(num1(Math.max(...scores)))}` : ''}</p><a class="btn quiet" href="#/history/${id}">החליטות של הקפה הזה</a>` : html`<p class="sub">עוד לא נחלט.</p>`}</section></main>`;
 }
@@ -583,7 +617,11 @@ const actions = {
   },
   'edit-core': () => { draft.editing = true; refresh(); },
   'reset-core': () => { draft = null; refresh(); },
-  explore: async (el) => { const c = coffeeById(S.draftCoffee.id); await persist({ coffees: [startExploring(c, +el.dataset.since || null, Date.now())] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
+  goal: async (el) => { const c = coffeeById(el.dataset.id), wish = await goalSheet(c); if (!wish) return; await saveGoal(c, wish); draft = null; refresh(); },
+  explore: async (el) => {
+    const c = coffeeById(S.draftCoffee.id), wish = el.dataset.since ? 'experiment' : await goalSheet(c, { experiment: true }); // nothing is wrong with the cup: ask what for
+    if (!wish) return;
+    if (wish !== 'experiment') await saveGoal(c, wish); else await persist({ coffees: [startExploring(c, +el.dataset.since || null, Date.now())] }); await saveSettings({ coffeeId: c.id }); draft = null; if (location.hash.startsWith('#/brew/')) go('#/'); else refresh(); },
   unexplore: async () => { await persist({ coffees: [stopExploring(coffeeById(S.draftCoffee.id), Date.now())] }); draft = null; refresh(); },
   start: async () => { device.unlockAudio(); const brew = newBrew(); await persist({ kv: { active: { brew, startedAt: Date.now() + 3000 } } }); go('#/timer'); },
   'skip-timer': async () => { const brew = newBrew(); await persist({ brews: [brew] }); go(`#/taste/${brew.id}`); },
@@ -691,7 +729,7 @@ const forms = {
     const brews = 'roastDate' in v ? correctedAges(brewsOf(old.id), old.roastDate, v.roastDate) : [];
     const lockedBrew = brews.find((b) => b.id === old.locked?.brewId);
     const bag = !isNew && isNextBag(brewsOf(old.id), v.roastDate);
-    await persist({ coffees: [{ ...(bag ? stopExploring(old, Date.now()) : old), ...v, ...(lockedBrew && { locked: { ...old.locked, ageDays: lockedBrew.ageDays } }) }], brews });
+    await persist({ coffees: [{ ...(bag ? nextBag(old, Date.now()) : old), ...v, ...(lockedBrew && { locked: { ...old.locked, ageDays: lockedBrew.ageDays } }) }], brews });
     if (isNew) await saveSettings({ coffeeId: old.id });
     draft = null; leaveTo(isNew ? '#/' : `#/coffee/${id}`);
   },
